@@ -1,0 +1,362 @@
+// The scheduler: plain code, no LLM. It takes the student's tasks, classes, and commitments
+// (plus the LLM's estimates and ranking, when there are any) and places work sessions in
+// free time before each deadline. The same input always gives the same schedule.
+//
+// How it works:
+//   1. Free time = each day's window (dayStart..dayEnd) minus classes, commitments, and
+//      accepted sessions, with bufferMinutes kept clear on both sides of each.
+//   2. Each task's minutes are cut into sessions (the LLM's split if it gave a valid one,
+//      otherwise equal sessions no longer than maxSessionMinutes).
+//   3. Tasks are placed one at a time, each session in the earliest free slot before the
+//      deadline, on a day that has no other session of the same task if possible.
+//      If a session doesn't fit and the task can be split, it's cut in half (never below
+//      the minimum session length) and tried again.
+//   4. Step 3 runs twice, once in priority order and once in deadline order, and keeps
+//      whichever leaves less work unplaced (priority order wins ties).
+import type { ClassMeeting } from '../schemas/class-meeting.ts';
+import type { Commitment } from '../schemas/commitment.ts';
+import type { UserPreferences } from '../schemas/preferences.ts';
+import type { Schedule, ScheduleBlock } from '../schemas/schedule.ts';
+import type { Task } from '../schemas/task.ts';
+import type { TaskEstimate } from '../llm/task-estimate.ts';
+import {
+  addDays,
+  classOccurrences,
+  datesBetween,
+  instantToIso,
+  type Interval,
+  localDate,
+  MINUTE_MS,
+  zonedTimeToInstant,
+} from './time.ts';
+
+/** Used when a task has no estimate from the user or the LLM. */
+export const DEFAULT_TASK_MINUTES = 60;
+/** Shortest session worth scheduling when a task has no minimum of its own. */
+export const DEFAULT_MIN_SESSION_MINUTES = 30;
+/** Sessions start on a 5-minute grid (10:00, 10:05, …). */
+const SLOT_MS = 5 * MINUTE_MS;
+/** Sorts tasks the LLM didn't rank after the ones it did. */
+const UNRANKED = Number.MAX_SAFE_INTEGER;
+
+export type ScheduleInput = {
+  tasks: readonly Task[];
+  classes: readonly ClassMeeting[];
+  commitments: readonly Commitment[];
+  preferences: UserPreferences;
+  /** Nothing is placed before this moment. */
+  now: Date | string;
+  /** LLM estimates and ranking. Leave out to schedule from the tasks' own estimates. */
+  estimates?: readonly TaskEstimate[];
+  /**
+   * The user's current blocks. Accepted ones are kept and count as busy time and as work
+   * already planned for their task. Rejected ones are never offered again for the same task.
+   * Proposed ones are ignored, because this schedule replaces them.
+   */
+  existingBlocks?: readonly ScheduleBlock[];
+};
+
+export type UnplacedWork = {
+  taskId: string;
+  minutes: number;
+  reason: 'past_due' | 'no_time';
+};
+
+export type ScheduleResult = {
+  schedule: Schedule;
+  /** Work that couldn't be placed. The loop can send this back to the LLM. */
+  unplaced: UnplacedWork[];
+};
+
+/** One task's work, ready to place. */
+type Job = {
+  task: Task;
+  rank: number;
+  due: number;
+  sessions: number[];
+  minSession: number;
+  /** Times the user rejected for this task. */
+  avoid: Interval[];
+  /** Accepted sessions already on the calendar; new sessions are numbered after them. */
+  acceptedCount: number;
+  /** Local days that already have an accepted session of this task. */
+  acceptedDays: Interval[];
+};
+
+type Placement = {
+  placed: Map<string, Interval[]>;
+  unplacedMinutes: Map<string, number>;
+  totalUnplaced: number;
+};
+
+export function buildSchedule(input: ScheduleInput): ScheduleResult {
+  const { preferences } = input;
+  const timeZone = preferences.timezone;
+  const now = new Date(input.now).getTime();
+  const existing = input.existingBlocks ?? [];
+  const accepted = existing.filter((block) => block.status === 'accepted');
+  const estimates = new Map((input.estimates ?? []).map((estimate) => [estimate.taskId, estimate]));
+  const warnings: string[] = [];
+  const unplaced: UnplacedWork[] = [];
+
+  // 1. Turn each open task into a job.
+  const jobs: Job[] = [];
+  for (const task of input.tasks) {
+    if (task.status === 'done' || task.status === 'dropped') continue;
+    const estimate = estimates.get(task.id);
+    let total = estimate?.estimatedMinutes ?? task.estimatedMinutes;
+    if (total === null || total === undefined) {
+      total = DEFAULT_TASK_MINUTES;
+      warnings.push(`No time estimate for "${task.title}", so it was planned as ${total} minutes.`);
+    }
+    const taskAccepted = accepted.filter((block) => block.taskId === task.id);
+    const remaining = total - sum(taskAccepted.map(blockMinutes));
+    if (remaining <= 0) continue;
+
+    const due = Date.parse(task.dueAt);
+    if (due <= now) {
+      unplaced.push({ taskId: task.id, minutes: remaining, reason: 'past_due' });
+      warnings.push(`"${task.title}" is already past its deadline, so it wasn't scheduled.`);
+      continue;
+    }
+    const sessions = planSessions(task, remaining, estimate, preferences.maxSessionMinutes);
+    const longest = Math.max(...sessions);
+    if (longest > preferences.maxSessionMinutes) {
+      warnings.push(
+        `"${task.title}" can't be split, so it needs one ${longest}-minute session (longer than your ${preferences.maxSessionMinutes}-minute maximum).`,
+      );
+    }
+    jobs.push({
+      task,
+      rank: estimate?.priorityRank ?? UNRANKED,
+      due,
+      sessions,
+      minSession: task.minSessionMinutes ?? DEFAULT_MIN_SESSION_MINUTES,
+      avoid: existing
+        .filter((block) => block.status === 'rejected' && block.taskId === task.id)
+        .map(toInterval),
+      acceptedCount: taskAccepted.length,
+      acceptedDays: taskAccepted.map((block) => localDay(Date.parse(block.start), timeZone)),
+    });
+  }
+
+  // 2. Find free time from today until the last deadline.
+  let free: Interval[] = [];
+  if (jobs.length > 0) {
+    const lastDue = Math.max(...jobs.map((job) => job.due));
+    // Start a day early in case yesterday's window runs past midnight into today.
+    const dates = datesBetween(addDays(localDate(now, timeZone), -1), localDate(lastDue, timeZone));
+    const busy = [
+      ...classOccurrences(input.classes, dates, timeZone),
+      ...input.commitments.map((commitment) => ({
+        start: Date.parse(commitment.startAt),
+        end: Date.parse(commitment.endAt),
+      })),
+      ...accepted.map(toInterval),
+    ];
+    free = freeTime(dates, preferences, busy);
+  }
+
+  // 3–4. Place in priority order and in deadline order; keep the better result.
+  const byPriority = [...jobs].sort(
+    (a, b) =>
+      a.rank - b.rank ||
+      (a.task.priority ?? 6) - (b.task.priority ?? 6) ||
+      a.due - b.due ||
+      a.task.id.localeCompare(b.task.id),
+  );
+  const byDeadline = [...jobs].sort(
+    (a, b) => a.due - b.due || a.rank - b.rank || a.task.id.localeCompare(b.task.id),
+  );
+  const priorityResult = placeAll(byPriority, free, now, preferences);
+  const deadlineResult = placeAll(byDeadline, free, now, preferences);
+  let result = priorityResult;
+  if (deadlineResult.totalUnplaced < priorityResult.totalUnplaced) {
+    result = deadlineResult;
+    warnings.push('Some tasks were moved ahead of their priority so that more work fits before its deadline.');
+  }
+
+  // 5. Turn placements into blocks.
+  const aiGenerated = input.estimates !== undefined;
+  const blocks: ScheduleBlock[] = [];
+  for (const job of jobs) {
+    const sessions = result.placed.get(job.task.id) ?? [];
+    sessions.forEach((session, index) => {
+      const sessionIndex = job.acceptedCount + index + 1;
+      blocks.push({
+        id: `${job.task.id}:${sessionIndex}`,
+        taskId: job.task.id,
+        start: instantToIso(session.start, timeZone),
+        end: instantToIso(session.end, timeZone),
+        sessionIndex,
+        sessionCount: job.acceptedCount + sessions.length,
+        status: 'proposed',
+        aiGenerated,
+      });
+    });
+
+    const missing = result.unplacedMinutes.get(job.task.id) ?? 0;
+    if (missing > 0) {
+      unplaced.push({ taskId: job.task.id, minutes: missing, reason: 'no_time' });
+      warnings.push(
+        `Not enough free time before "${job.task.title}" is due: ${missing} of ${sum(job.sessions)} minutes are unscheduled.`,
+      );
+    }
+  }
+  blocks.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+
+  return {
+    schedule: {
+      userId: preferences.userId,
+      generatedAt: instantToIso(now, timeZone),
+      blocks,
+      warnings,
+    },
+    unplaced,
+  };
+}
+
+/** Session lengths for a task: the LLM's split when it's usable, otherwise equal sessions. */
+function planSessions(
+  task: Task,
+  minutes: number,
+  estimate: TaskEstimate | undefined,
+  maxSessionMinutes: number,
+): number[] {
+  const suggested = estimate?.sessionMinutes ?? [];
+  if (suggested.length > 0 && sum(suggested) === minutes && (task.splittable || suggested.length === 1)) {
+    return [...suggested];
+  }
+  if (!task.splittable) return [minutes];
+  const count = Math.ceil(minutes / maxSessionMinutes);
+  // e.g. 200 minutes, max 90 → 3 sessions of 67, 67, 66.
+  return Array.from(
+    { length: count },
+    (_, index) => Math.floor(minutes / count) + (index < minutes % count ? 1 : 0),
+  );
+}
+
+/** Each day's work window, minus busy times and the buffer around them. */
+function freeTime(dates: readonly string[], preferences: UserPreferences, busy: readonly Interval[]): Interval[] {
+  const { dayStart, dayEnd, timezone } = preferences;
+  const buffer = preferences.bufferMinutes * MINUTE_MS;
+  // A window like 09:00–01:00 runs past midnight and ends on the next date.
+  const endsNextDay = dayEnd <= dayStart;
+  let free = dates
+    .map((date) => ({
+      start: zonedTimeToInstant(date, dayStart, timezone),
+      end: zonedTimeToInstant(endsNextDay ? addDays(date, 1) : date, dayEnd, timezone),
+    }))
+    .filter((window) => window.end > window.start);
+  for (const event of busy) {
+    free = subtract(free, { start: event.start - buffer, end: event.end + buffer });
+  }
+  return free;
+}
+
+/** Place every job's sessions, in the given order, into a copy of the free time. */
+function placeAll(
+  jobs: readonly Job[],
+  initialFree: readonly Interval[],
+  now: number,
+  preferences: UserPreferences,
+): Placement {
+  const buffer = preferences.bufferMinutes * MINUTE_MS;
+  let free = [...initialFree];
+  const placed = new Map<string, Interval[]>();
+  const unplacedMinutes = new Map<string, number>();
+  let totalUnplaced = 0;
+
+  for (const job of jobs) {
+    const sessions: Interval[] = [];
+    const queue = [...job.sessions];
+    const usedDays = [...job.acceptedDays];
+    let missing = 0;
+
+    while (queue.length > 0) {
+      const minutes = queue.shift() as number; // queue is non-empty inside this loop
+      // Sessions of one task are interchangeable, so each takes the earliest slot that fits.
+      // Spread them across days when possible; same day only if nothing else fits.
+      const start =
+        findSlot(free, minutes, now, job.due, [...job.avoid, ...usedDays]) ??
+        findSlot(free, minutes, now, job.due, job.avoid);
+      if (start !== null) {
+        const end = start + minutes * MINUTE_MS;
+        sessions.push({ start, end });
+        usedDays.push(localDay(start, preferences.timezone));
+        // Keep a buffer around this session before anything else starts.
+        free = subtract(free, { start: start - buffer, end: end + buffer });
+      } else if (job.task.splittable && minutes >= 2 * job.minSession) {
+        const firstHalf = Math.ceil(minutes / 2);
+        queue.unshift(firstHalf, minutes - firstHalf);
+      } else {
+        missing += minutes;
+      }
+    }
+
+    // Number sessions in time order: session 1 is the earliest.
+    placed.set(job.task.id, sessions.sort((a, b) => a.start - b.start));
+    unplacedMinutes.set(job.task.id, missing);
+    totalUnplaced += missing;
+  }
+  return { placed, unplacedMinutes, totalUnplaced };
+}
+
+/** Earliest start on the 5-minute grid where the session fits in free time and ends by the deadline. */
+function findSlot(
+  free: readonly Interval[],
+  minutes: number,
+  earliest: number,
+  deadline: number,
+  avoid: readonly Interval[],
+): number | null {
+  const length = minutes * MINUTE_MS;
+  for (const gap of free) {
+    const latestEnd = Math.min(gap.end, deadline);
+    let start = roundUp(Math.max(gap.start, earliest));
+    while (start + length <= latestEnd) {
+      const end = start + length;
+      const rejected = avoid.find((interval) => interval.start < end && interval.end > start);
+      if (!rejected) return start;
+      start = roundUp(rejected.end);
+    }
+    if (gap.start >= deadline) break;
+  }
+  return null;
+}
+
+/** Remove `cut` from a sorted list of free intervals. */
+function subtract(free: readonly Interval[], cut: Interval): Interval[] {
+  return free.flatMap((interval) => {
+    if (cut.end <= interval.start || cut.start >= interval.end) return [interval];
+    const pieces: Interval[] = [];
+    if (cut.start > interval.start) pieces.push({ start: interval.start, end: cut.start });
+    if (cut.end < interval.end) pieces.push({ start: cut.end, end: interval.end });
+    return pieces;
+  });
+}
+
+/** The whole local calendar day (midnight to midnight) that contains an instant. */
+function localDay(instant: number, timeZone: string): Interval {
+  const date = localDate(instant, timeZone);
+  return {
+    start: zonedTimeToInstant(date, '00:00', timeZone),
+    end: zonedTimeToInstant(addDays(date, 1), '00:00', timeZone),
+  };
+}
+
+function roundUp(instant: number): number {
+  return Math.ceil(instant / SLOT_MS) * SLOT_MS;
+}
+
+function toInterval(block: ScheduleBlock): Interval {
+  return { start: Date.parse(block.start), end: Date.parse(block.end) };
+}
+
+function blockMinutes(block: ScheduleBlock): number {
+  return (Date.parse(block.end) - Date.parse(block.start)) / MINUTE_MS;
+}
+
+function sum(values: readonly number[]): number {
+  return values.reduce((total, value) => total + value, 0);
+}
