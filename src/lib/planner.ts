@@ -53,7 +53,7 @@ export async function planSchedule(): Promise<PlanResult> {
   if (!userId) throw new Error('Sign in to plan your schedule.');
   const existingBlocks = blocks.data.map(scheduleBlockFromRow);
 
-  const { schedule, unplaced } = buildSchedule({
+  const { schedule, unplaced, renumbered } = buildSchedule({
     tasks,
     classes,
     commitments: commitments.data.map(commitmentFromRow),
@@ -76,5 +76,10 @@ export async function planSchedule(): Promise<PlanResult> {
     await supabase.from('schedule_blocks').delete()
       .in('id', oldProposals).eq('status', 'proposed').throwOnError();
   }
+  // Keep "session N of M" labels on accepted sessions in step with the new proposals.
+  await Promise.all(renumbered.map(({ id, sessionIndex, sessionCount }) =>
+    supabase.from('schedule_blocks')
+      .update({ session_index: sessionIndex, session_count: sessionCount })
+      .eq('id', id).throwOnError()));
   return { added: schedule.blocks.length, warnings: schedule.warnings, unplaced };
 }

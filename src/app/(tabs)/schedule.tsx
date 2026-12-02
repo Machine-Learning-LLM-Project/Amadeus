@@ -106,7 +106,7 @@ export default function ScheduleScreen() {
       </View>
       <View style={styles.agenda}>
         {!!message && <Text accessibilityLiveRegion="polite" style={styles.detail}>{message}</Text>}
-        {warnings.map(warning => <Text key={warning} style={styles.warning}>{warning}</Text>)}
+        {warnings.map((warning, index) => <Text key={index} style={styles.warning}>{warning}</Text>)}
         {entries.map(entry => {
           const color = palette[entry.kind];
           return (

@@ -256,6 +256,54 @@ describe('scheduler rules', () => {
     assert.deepEqual(startOf('c'), ['11-16T08:00']); // another task may still use that time
   });
 
+  test('never splits below the minimum session length', () => {
+    // 100 minutes with a 60-minute minimum: two 50s would break the minimum, so one 100 it is.
+    const clash = buildSchedule({ ...base, tasks: [task('a', { estimatedMinutes: 100, minSessionMinutes: 60 })] });
+    assert.deepEqual(clash.schedule.blocks.map(minutes), [100]);
+    assert.match(clash.schedule.warnings[0], /shorter pieces would be under its 60-minute minimum/);
+
+    const fine = buildSchedule({ ...base, tasks: [task('a', { estimatedMinutes: 200, minSessionMinutes: 60 })] });
+    assert.deepEqual(fine.schedule.blocks.map(minutes), [67, 67, 66]);
+  });
+
+  test('plans a small leftover next to accepted work as a minimum-length session', () => {
+    const accepted = {
+      id: 'acc', taskId: 'a', start: '2026-11-16T10:00:00-07:00', end: '2026-11-16T11:50:00-07:00',
+      sessionIndex: 1, sessionCount: 1, status: 'accepted', aiGenerated: false,
+    };
+    // 120 - 110 accepted = 10 left, below the default 30-minute minimum.
+    const { schedule } = buildSchedule({ ...base, tasks: [task('a', { estimatedMinutes: 120 })], existingBlocks: [accepted] });
+    assert.deepEqual(schedule.blocks.map(minutes), [30]);
+  });
+
+  test('numbers accepted and new sessions together in time order', () => {
+    // The accepted session was "2 of 3" in an older plan and sits on Thursday.
+    const accepted = {
+      id: 'acc', taskId: 'a', start: '2026-11-19T10:00:00-07:00', end: '2026-11-19T11:00:00-07:00',
+      sessionIndex: 2, sessionCount: 3, status: 'accepted', aiGenerated: false,
+    };
+    const result = buildSchedule({ ...base, tasks: [task('a', { estimatedMinutes: 180 })], existingBlocks: [accepted] });
+    // 120 minutes left → two new 60s, on Monday and Tuesday, before the accepted Thursday one.
+    assert.deepEqual(result.schedule.blocks.map((b) => [b.start.slice(5, 16), b.sessionIndex, b.sessionCount]),
+      [['11-16T10:00', 1, 3], ['11-17T10:00', 2, 3]]);
+    assert.deepEqual(result.renumbered, [{ id: 'acc', sessionIndex: 3, sessionCount: 3 }]);
+  });
+
+  test('ignores an LLM split that breaks the session limits', () => {
+    const tasks = [task('a', { estimatedMinutes: 150 }), task('b', { estimatedMinutes: 120 })];
+    const estimates = [
+      // One piece over the 90-minute maximum, for a task that can be split.
+      { taskId: 'a', estimatedMinutes: 150, sessionMinutes: [150], priorityRank: 1, rationale: 'x' },
+      // A 20-minute piece, under the 30-minute default minimum.
+      { taskId: 'b', estimatedMinutes: 120, sessionMinutes: [100, 20], priorityRank: 2, rationale: 'x' },
+    ];
+    const { schedule } = buildSchedule({ ...base, tasks, estimates });
+    const lengths = (id) => schedule.blocks.filter((b) => b.taskId === id).map(minutes);
+    assert.deepEqual(lengths('a'), [75, 75]);
+    assert.deepEqual(lengths('b'), [60, 60]);
+    assert.deepEqual(schedule.warnings, []);
+  });
+
   test('handles a work window that runs past midnight', () => {
     const owl = UserPreferencesSchema.parse({ userId: 'u1', timezone: TZ, dayStart: '20:00', dayEnd: '01:00' });
     const input = { ...base, preferences: owl, now: '2026-11-16T23:30:00-07:00',

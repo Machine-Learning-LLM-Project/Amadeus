@@ -5,8 +5,8 @@
 // How it works:
 //   1. Free time = each day's window (dayStart..dayEnd) minus classes, commitments, and
 //      accepted sessions, with bufferMinutes kept clear on both sides of each.
-//   2. Each task's minutes are cut into sessions (the LLM's split if it gave a valid one,
-//      otherwise equal sessions no longer than maxSessionMinutes).
+//   2. Each task's minutes are cut into sessions (the LLM's split if it fits the session
+//      limits, otherwise equal sessions between the minimum and maxSessionMinutes).
 //   3. Tasks are placed one at a time, each session in the earliest free slot before the
 //      deadline, on a day that has no other session of the same task if possible.
 //      If a session doesn't fit and the task can be split, it's cut in half (never below
@@ -62,10 +62,15 @@ export type UnplacedWork = {
   reason: 'past_due' | 'no_time';
 };
 
+/** New "session N of M" numbers for an accepted block, so they match the new schedule. */
+export type Renumbered = Pick<ScheduleBlock, 'id' | 'sessionIndex' | 'sessionCount'>;
+
 export type ScheduleResult = {
   schedule: Schedule;
   /** Work that couldn't be placed. The loop can send this back to the LLM. */
   unplaced: UnplacedWork[];
+  /** Accepted blocks whose session numbers changed. Save these along with the new blocks. */
+  renumbered: Renumbered[];
 };
 
 /** One task's work, ready to place. */
@@ -77,10 +82,8 @@ type Job = {
   minSession: number;
   /** Times the user rejected for this task. */
   avoid: Interval[];
-  /** Accepted sessions already on the calendar; new sessions are numbered after them. */
-  acceptedCount: number;
-  /** Local days that already have an accepted session of this task. */
-  acceptedDays: Interval[];
+  /** This task's accepted sessions, already on the calendar. */
+  accepted: ScheduleBlock[];
 };
 
 type Placement = {
@@ -119,11 +122,18 @@ export function buildSchedule(input: ScheduleInput): ScheduleResult {
       warnings.push(`"${task.title}" is already past its deadline, so it wasn't scheduled.`);
       continue;
     }
-    const sessions = planSessions(task, remaining, estimate, preferences.maxSessionMinutes);
+    const minSession = task.minSessionMinutes ?? DEFAULT_MIN_SESSION_MINUTES;
+    const limits = { min: minSession, max: preferences.maxSessionMinutes };
+    // A small leftover next to accepted sessions still gets a full minimum-length session.
+    const toPlan = taskAccepted.length > 0 ? Math.max(remaining, minSession) : remaining;
+    const sessions = planSessions(task, toPlan, estimate, limits);
     const longest = Math.max(...sessions);
-    if (longest > preferences.maxSessionMinutes) {
+    if (longest > limits.max) {
+      const why = task.splittable
+        ? `shorter pieces would be under its ${limits.min}-minute minimum`
+        : `it can't be split`;
       warnings.push(
-        `"${task.title}" can't be split, so it needs one ${longest}-minute session (longer than your ${preferences.maxSessionMinutes}-minute maximum).`,
+        `"${task.title}" needs a ${longest}-minute session, longer than your ${limits.max}-minute maximum, because ${why}.`,
       );
     }
     jobs.push({
@@ -131,12 +141,11 @@ export function buildSchedule(input: ScheduleInput): ScheduleResult {
       rank: estimate?.priorityRank ?? UNRANKED,
       due,
       sessions,
-      minSession: task.minSessionMinutes ?? DEFAULT_MIN_SESSION_MINUTES,
+      minSession,
       avoid: existing
         .filter((block) => block.status === 'rejected' && block.taskId === task.id)
         .map(toInterval),
-      acceptedCount: taskAccepted.length,
-      acceptedDays: taskAccepted.map((block) => localDay(Date.parse(block.start), timeZone)),
+      accepted: taskAccepted,
     });
   }
 
@@ -176,20 +185,34 @@ export function buildSchedule(input: ScheduleInput): ScheduleResult {
     warnings.push('Some tasks were moved ahead of their priority so that more work fits before its deadline.');
   }
 
-  // 5. Turn placements into blocks.
+  // 5. Turn placements into blocks. Number each task's accepted and new sessions together
+  //    in time order, so "session 1" is always the earliest.
   const aiGenerated = input.estimates !== undefined;
   const blocks: ScheduleBlock[] = [];
+  const renumbered: Renumbered[] = [];
   for (const job of jobs) {
-    const sessions = result.placed.get(job.task.id) ?? [];
+    const placed = result.placed.get(job.task.id) ?? [];
+    const sessions = [
+      ...job.accepted.map((block) => ({ ...toInterval(block), accepted: block })),
+      ...placed.map((interval) => ({ ...interval, accepted: null })),
+    ].sort((a, b) => a.start - b.start);
+    const sessionCount = sessions.length;
     sessions.forEach((session, index) => {
-      const sessionIndex = job.acceptedCount + index + 1;
+      const sessionIndex = index + 1;
+      if (session.accepted) {
+        const { id } = session.accepted;
+        if (session.accepted.sessionIndex !== sessionIndex || session.accepted.sessionCount !== sessionCount) {
+          renumbered.push({ id, sessionIndex, sessionCount });
+        }
+        return;
+      }
       blocks.push({
         id: `${job.task.id}:${sessionIndex}`,
         taskId: job.task.id,
         start: instantToIso(session.start, timeZone),
         end: instantToIso(session.end, timeZone),
         sessionIndex,
-        sessionCount: job.acceptedCount + sessions.length,
+        sessionCount,
         status: 'proposed',
         aiGenerated,
       });
@@ -213,22 +236,31 @@ export function buildSchedule(input: ScheduleInput): ScheduleResult {
       warnings,
     },
     unplaced,
+    renumbered,
   };
 }
 
-/** Session lengths for a task: the LLM's split when it's usable, otherwise equal sessions. */
+/**
+ * Session lengths for a task: the LLM's split when it's usable, otherwise equal sessions.
+ * Equal sessions stay under the maximum when they can, but never go below the minimum:
+ * if the two clash (100 minutes, min 60, max 90), the minimum wins and the session runs long.
+ */
 function planSessions(
   task: Task,
   minutes: number,
   estimate: TaskEstimate | undefined,
-  maxSessionMinutes: number,
+  limits: { min: number; max: number },
 ): number[] {
   const suggested = estimate?.sessionMinutes ?? [];
-  if (suggested.length > 0 && sum(suggested) === minutes && (task.splittable || suggested.length === 1)) {
+  // Split tasks: every piece within the max, and within the min too if there's more than one.
+  const usable = task.splittable
+    ? suggested.every((length) => length <= limits.max && (suggested.length === 1 || length >= limits.min))
+    : suggested.length === 1;
+  if (suggested.length > 0 && sum(suggested) === minutes && usable) {
     return [...suggested];
   }
   if (!task.splittable) return [minutes];
-  const count = Math.ceil(minutes / maxSessionMinutes);
+  const count = Math.max(1, Math.min(Math.ceil(minutes / limits.max), Math.floor(minutes / limits.min)));
   // e.g. 200 minutes, max 90 → 3 sessions of 67, 67, 66.
   return Array.from(
     { length: count },
@@ -270,7 +302,8 @@ function placeAll(
   for (const job of jobs) {
     const sessions: Interval[] = [];
     const queue = [...job.sessions];
-    const usedDays = [...job.acceptedDays];
+    // Local days that already have a session of this task.
+    const usedDays = job.accepted.map((block) => localDay(Date.parse(block.start), preferences.timezone));
     let missing = 0;
 
     while (queue.length > 0) {
