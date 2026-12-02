@@ -36,8 +36,44 @@ node --experimental-strip-types --input-type=module -e "import { getMockTaskScen
 Run `npm run test:llm-mock` for focused tests and `npm run check` for the repository
 checks. The tests use Node's built-in runner with no additional dependencies.
 
-The provider uses only the existing response schema, so it does not depend on or
-duplicate the semantic validator awaiting merge in PR #3. Wiring that validator,
-mock usage logging, and backend invocation remain separate
-integration work. No edge function, deployment configuration, or live provider is
-created here.
+## Application task mock estimates
+
+`buildApplicationMockEstimates(tasks, limits)` in `application-mock-estimates.ts`
+accepts already-validated tasks and session limits on the server. It generates
+synthetic estimates without network requests, environment access, or usage writes.
+The caller must validate tasks and ownership before invoking it, then validate the
+response using `validateTaskEstimatesResponse()`. Guarded invocation and usage
+accounting belong at the service boundary.
+
+Exact fixture matches preserve their original estimates when session limits allow.
+Other tasks use stored `estimatedMinutes` or the scheduler's `DEFAULT_TASK_MINUTES`.
+Descriptions and titles do not determine mock duration. Ordinary tasks are ranked
+by deadline instant, then stored priority, then task ID. `Task.priority` remains
+unchanged. Input order does not change ranks, and no task is mutated.
+
+Sessions conserve exact minutes and obey the supplied maximum. A task-specific
+minimum takes precedence over the supplied default; minimums apply only when
+split. Consumers can use the scheduler's `DEFAULT_MIN_SESSION_MINUTES` as that
+default. Impossible constraints throw
+`GuardrailError('incompatible_duration_constraints')` rather than shortening or
+inflating the total.
+
+The provider caps the entire response at `MAX_MOCK_SESSIONS` (1,000 sessions).
+This bounds mock allocation, independently of scheduling rules. The count is
+checked before allocating each task's sessions. Exceeding the cap throws
+`GuardrailError('too_many_mock_sessions')`; no partial result is returned.
+This resource bound does not replace the guarded model output-token cap.
+
+When limits change a fixture's split, its rationale is replaced with a deterministic
+mock explanation stating the actual total and session count. Unchanged fixtures
+retain their exact rationales for compatibility. These outputs are simulated
+estimates, not actual LLM predictions; consumers must label them accordingly.
+
+Run `npm run test:application-mock`, `npm run test:llm-mock`,
+`npm run test:task-estimates`, `npm run test:scheduler`, and `npm run check`.
+Tests include unchanged fixtures, ordinary tasks, ranking, session constraints,
+allocation boundaries, and adapted rationales, without a model or network.
+
+AI-use disclosure: Codex implemented the application mock provider and fixture
+lookup extraction, with tests for deterministic behavior, duration constraints,
+resource bounds, and rationale accuracy.
