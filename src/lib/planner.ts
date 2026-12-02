@@ -42,6 +42,17 @@ export type PlanResult = { added: number; warnings: string[]; unplaced: Unplaced
  * offered again. Nothing is accepted for the user: each new session waits for accept/reject.
  */
 export async function planSchedule(): Promise<PlanResult> {
+  try {
+    return await planOnce();
+  } catch (error) {
+    // The schedule changed while we were planning (e.g. accepted on another device).
+    // Plan once more from fresh data.
+    if (isScheduleChanged(error)) return planOnce();
+    throw error;
+  }
+}
+
+async function planOnce(): Promise<PlanResult> {
   const [tasks, classes, commitments, blocks, preferences, session] = await Promise.all([
     listTasks(), listClassMeetings(),
     supabase.from('commitments').select('*').throwOnError(),
@@ -64,22 +75,18 @@ export async function planSchedule(): Promise<PlanResult> {
     now: new Date(),
   });
 
-  // Save the new proposals first, then remove the old ones, so a failed save loses nothing.
-  if (schedule.blocks.length > 0) {
-    await supabase.from('schedule_blocks')
-      .insert(schedule.blocks.map(({ id: _id, ...block }) => scheduleBlockToInsert(block)))
-      .throwOnError();
-  }
-  const oldProposals = existingBlocks.filter(block => block.status === 'proposed').map(block => block.id);
-  if (oldProposals.length > 0) {
-    // Only rows still proposed: one accepted meanwhile on another device is kept.
-    await supabase.from('schedule_blocks').delete()
-      .in('id', oldProposals).eq('status', 'proposed').throwOnError();
-  }
-  // Keep "session N of M" labels on accepted sessions in step with the new proposals.
-  await Promise.all(renumbered.map(({ id, sessionIndex, sessionCount }) =>
-    supabase.from('schedule_blocks')
-      .update({ session_index: sessionIndex, session_count: sessionCount })
-      .eq('id', id).throwOnError()));
+  // One transaction on the server: delete the old proposals, save the new ones, renumber
+  // accepted sessions. It refuses if the proposals we read have changed since.
+  await supabase.rpc('replace_proposals', {
+    p_expected_ids: existingBlocks.filter(block => block.status === 'proposed').map(block => block.id),
+    p_blocks: schedule.blocks.map(({ id: _id, ...block }) => scheduleBlockToInsert(block)),
+    p_renumbered: renumbered.map(({ id, sessionIndex, sessionCount }) =>
+      ({ id, session_index: sessionIndex, session_count: sessionCount })),
+  }).throwOnError();
   return { added: schedule.blocks.length, warnings: schedule.warnings, unplaced };
+}
+
+/** The error replace_proposals raises when the user's proposals changed after we read them. */
+function isScheduleChanged(error: unknown) {
+  return error instanceof Error && error.message === 'schedule_changed';
 }

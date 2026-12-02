@@ -261,7 +261,14 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      replace_proposals: {
+        Args: {
+          p_blocks: Json
+          p_expected_ids: string[]
+          p_renumbered: Json
+        }
+        Returns: undefined
+      }
     }
     Enums: {
       [_ in never]: never
