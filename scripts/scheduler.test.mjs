@@ -304,6 +304,40 @@ describe('scheduler rules', () => {
     assert.deepEqual(schedule.warnings, []);
   });
 
+  test('plans only inside the planning window, so a far-off due date stays fast', () => {
+    const tasks = [
+      task('far', { dueAt: '2099-12-31T17:00:00-07:00' }),
+      // Can't be split and longer than any work day, so it never fits.
+      task('huge', { estimatedMinutes: 900, splittable: false, dueAt: '2099-12-31T17:00:00-07:00' }),
+    ];
+    const started = performance.now();
+    const result = buildSchedule({ ...base, tasks });
+    assert.ok(performance.now() - started < 1000, 'planning took too long');
+
+    assert.deepEqual(result.schedule.blocks.map((b) => [b.taskId, b.start]), [['far', '2026-11-16T10:00:00-07:00']]);
+    assert.deepEqual(result.unplaced, [{ taskId: 'huge', minutes: 900, reason: 'later' }]);
+    assert.match(result.schedule.warnings.join('\n'), /due more than 8 weeks from now/);
+  });
+
+  test('renumbers accepted sessions of tasks that get nothing new', () => {
+    const acceptedBlock = (id, taskId) => ({
+      id, taskId, start: '2026-11-16T10:00:00-07:00', end: '2026-11-16T11:00:00-07:00',
+      sessionIndex: 1, sessionCount: 2, status: 'accepted', aiGenerated: false,
+    });
+    const tasks = [
+      task('done', { status: 'done' }),
+      task('covered', { estimatedMinutes: 60 }), // the accepted hour covers it
+    ];
+    const result = buildSchedule({
+      ...base, tasks, existingBlocks: [acceptedBlock('acc-done', 'done'), acceptedBlock('acc-covered', 'covered')],
+    });
+    assert.deepEqual(result.schedule.blocks, []);
+    assert.deepEqual(result.renumbered, [
+      { id: 'acc-done', sessionIndex: 1, sessionCount: 1 },
+      { id: 'acc-covered', sessionIndex: 1, sessionCount: 1 },
+    ]);
+  });
+
   test('handles a work window that runs past midnight', () => {
     const owl = UserPreferencesSchema.parse({ userId: 'u1', timezone: TZ, dayStart: '20:00', dayEnd: '01:00' });
     const input = { ...base, preferences: owl, now: '2026-11-16T23:30:00-07:00',

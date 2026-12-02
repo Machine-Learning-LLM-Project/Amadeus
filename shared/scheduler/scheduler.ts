@@ -36,6 +36,8 @@ export const DEFAULT_TASK_MINUTES = 60;
 export const DEFAULT_MIN_SESSION_MINUTES = 30;
 /** Sessions start on a 5-minute grid (10:00, 10:05, …). */
 const SLOT_MS = 5 * MINUTE_MS;
+/** How far ahead to plan. Work due later is placed only if it fits inside this window. */
+export const PLANNING_WINDOW_DAYS = 56;
 /** Sorts tasks the LLM didn't rank after the ones it did. */
 const UNRANKED = Number.MAX_SAFE_INTEGER;
 
@@ -59,7 +61,9 @@ export type ScheduleInput = {
 export type UnplacedWork = {
   taskId: string;
   minutes: number;
-  reason: 'past_due' | 'no_time';
+  /** past_due: deadline already passed. no_time: didn't fit before the deadline.
+   *  later: due after the planning window and didn't fit inside it yet. */
+  reason: 'past_due' | 'no_time' | 'later';
 };
 
 /** New "session N of M" numbers for an accepted block, so they match the new schedule. */
@@ -149,12 +153,15 @@ export function buildSchedule(input: ScheduleInput): ScheduleResult {
     });
   }
 
-  // 2. Find free time from today until the last deadline.
+  // 2. Find free time from today until the last deadline, or the end of the planning window
+  //    if that comes first. The window keeps a far-off (or mistyped) due date from making
+  //    the scheduler walk through years of days.
+  const windowEnd = now + PLANNING_WINDOW_DAYS * 24 * 60 * MINUTE_MS;
   let free: Interval[] = [];
   if (jobs.length > 0) {
-    const lastDue = Math.max(...jobs.map((job) => job.due));
+    const lastDay = Math.min(Math.max(...jobs.map((job) => job.due)), windowEnd);
     // Start a day early in case yesterday's window runs past midnight into today.
-    const dates = datesBetween(addDays(localDate(now, timeZone), -1), localDate(lastDue, timeZone));
+    const dates = datesBetween(addDays(localDate(now, timeZone), -1), localDate(lastDay, timeZone));
     const busy = [
       ...classOccurrences(input.classes, dates, timeZone),
       ...input.commitments.map((commitment) => ({
@@ -163,7 +170,7 @@ export function buildSchedule(input: ScheduleInput): ScheduleResult {
       })),
       ...accepted.map(toInterval),
     ];
-    free = freeTime(dates, preferences, busy);
+    free = freeTime(dates, preferences, busy).filter((gap) => gap.start < windowEnd);
   }
 
   // 3–4. Place in priority order and in deadline order; keep the better result.
@@ -186,14 +193,19 @@ export function buildSchedule(input: ScheduleInput): ScheduleResult {
   }
 
   // 5. Turn placements into blocks. Number each task's accepted and new sessions together
-  //    in time order, so "session 1" is always the earliest.
+  //    in time order, so "session 1" is always the earliest. Tasks with accepted sessions
+  //    but nothing new (done, past due, fully covered) are renumbered too, because their
+  //    old proposals are replaced by nothing.
   const aiGenerated = input.estimates !== undefined;
   const blocks: ScheduleBlock[] = [];
   const renumbered: Renumbered[] = [];
-  for (const job of jobs) {
-    const placed = result.placed.get(job.task.id) ?? [];
+  const taskIds = new Set([...jobs.map((job) => job.task.id), ...accepted.map((block) => block.taskId)]);
+  for (const taskId of taskIds) {
+    const placed = result.placed.get(taskId) ?? [];
     const sessions = [
-      ...job.accepted.map((block) => ({ ...toInterval(block), accepted: block })),
+      ...accepted
+        .filter((block) => block.taskId === taskId)
+        .map((block) => ({ ...toInterval(block), accepted: block })),
       ...placed.map((interval) => ({ ...interval, accepted: null })),
     ].sort((a, b) => a.start - b.start);
     const sessionCount = sessions.length;
@@ -207,8 +219,8 @@ export function buildSchedule(input: ScheduleInput): ScheduleResult {
         return;
       }
       blocks.push({
-        id: `${job.task.id}:${sessionIndex}`,
-        taskId: job.task.id,
+        id: `${taskId}:${sessionIndex}`,
+        taskId,
         start: instantToIso(session.start, timeZone),
         end: instantToIso(session.end, timeZone),
         sessionIndex,
@@ -218,9 +230,16 @@ export function buildSchedule(input: ScheduleInput): ScheduleResult {
       });
     });
 
-    const missing = result.unplacedMinutes.get(job.task.id) ?? 0;
-    if (missing > 0) {
-      unplaced.push({ taskId: job.task.id, minutes: missing, reason: 'no_time' });
+    const job = jobs.find((candidate) => candidate.task.id === taskId);
+    const missing = result.unplacedMinutes.get(taskId) ?? 0;
+    if (!job || missing === 0) continue;
+    if (job.due > windowEnd) {
+      unplaced.push({ taskId, minutes: missing, reason: 'later' });
+      warnings.push(
+        `"${job.task.title}" is due more than ${PLANNING_WINDOW_DAYS / 7} weeks from now. ${missing} of its ${sum(job.sessions)} minutes will be planned closer to the date.`,
+      );
+    } else {
+      unplaced.push({ taskId, minutes: missing, reason: 'no_time' });
       warnings.push(
         `Not enough free time before "${job.task.title}" is due: ${missing} of ${sum(job.sessions)} minutes are unscheduled.`,
       );

@@ -32,8 +32,13 @@ export default function ScheduleScreen() {
     setWarnings([]);
     try {
       const result = await planSchedule();
-      setMessage(result.added === 0 ? 'Nothing new to schedule.'
-        : `Proposed ${result.added} work ${result.added === 1 ? 'session' : 'sessions'}. Accept or reject each one below.`);
+      if (result.added > 0) {
+        setMessage(`Proposed ${result.added} work ${result.added === 1 ? 'session' : 'sessions'}. Accept or reject each one below.`);
+      } else if (result.unplaced.length > 0) {
+        setMessage('No new sessions could be placed. See the notes below.');
+      } else {
+        setMessage('Nothing new to schedule.');
+      }
       setWarnings(result.warnings);
     } catch {
       setMessage('Couldn’t build a schedule. Try again in a moment.');
@@ -49,6 +54,7 @@ export default function ScheduleScreen() {
     lock.current = true;
     setSaving(id);
     setMessage('');
+    setWarnings([]); // notes from the last plan no longer match once the schedule changes
     try {
       const changed = await decideBlock(id, status);
       setMessage(changed ? (status === 'accepted' ? 'Session accepted.' : 'Session rejected.')
