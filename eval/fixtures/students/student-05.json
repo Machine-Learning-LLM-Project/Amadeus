@@ -1,0 +1,134 @@
+{
+  "studentId": "student-05",
+  "preferences": {
+    "userId": "student-05",
+    "timezone": "America/Denver",
+    "dayStart": "07:00",
+    "dayEnd": "23:30",
+    "bufferMinutes": 15,
+    "maxSessionMinutes": 120
+  },
+  "tasks": [
+    {
+      "id": "student-05-task-1",
+      "userId": "student-05",
+      "title": "Machine Learning project proposal",
+      "description": "Write a 2-page proposal for the semester project including problem statement and approach.",
+      "course": "CSCI 470 - Machine Learning",
+      "dueAt": "2026-11-20T17:00:00-07:00",
+      "estimatedMinutes": 180,
+      "splittable": true,
+      "minSessionMinutes": 60,
+      "priority": 1,
+      "status": "todo",
+      "source": "synthetic",
+      "createdAt": "2026-11-18T09:00:00-07:00"
+    },
+    {
+      "id": "student-05-task-2",
+      "userId": "student-05",
+      "title": "Operating Systems final exam prep",
+      "description": "Review chapters 4-7 and practice problems from the test bank.",
+      "course": "CSCI 442 - Operating Systems",
+      "dueAt": "2026-11-22T08:00:00-07:00",
+      "estimatedMinutes": 240,
+      "splittable": true,
+      "minSessionMinutes": 45,
+      "priority": 1,
+      "status": "todo",
+      "source": "synthetic",
+      "createdAt": "2026-11-18T09:15:00-07:00"
+    },
+    {
+      "id": "student-05-task-3",
+      "userId": "student-05",
+      "title": "Networks lab report",
+      "description": "Complete the Wireshark analysis and write up findings.",
+      "course": "CSCI 471 - Computer Networks I",
+      "dueAt": "2026-11-21T23:59:00-07:00",
+      "estimatedMinutes": 120,
+      "splittable": true,
+      "minSessionMinutes": 45,
+      "priority": 2,
+      "status": "todo",
+      "source": "synthetic",
+      "createdAt": "2026-11-18T09:30:00-07:00"
+    },
+    {
+      "id": "student-05-task-4",
+      "userId": "student-05",
+      "title": "Computer Vision assignment",
+      "description": "Implement feature detection and matching on the sample dataset.",
+      "course": "CSCI 437 - Computer Vision",
+      "dueAt": "2026-11-24T17:00:00-07:00",
+      "estimatedMinutes": 300,
+      "splittable": true,
+      "minSessionMinutes": 90,
+      "priority": 2,
+      "status": "todo",
+      "source": "synthetic",
+      "createdAt": "2026-11-18T09:45:00-07:00"
+    }
+  ],
+  "classMeetings": [
+    {
+      "id": "student-05-class-1",
+      "userId": "student-05",
+      "name": "CSCI 470 - Machine Learning",
+      "location": "Engineering 210",
+      "days": ["mon", "wed", "fri"],
+      "startTime": "10:00",
+      "endTime": "11:50",
+      "termStart": "2026-08-24",
+      "termEnd": "2026-12-11"
+    },
+    {
+      "id": "student-05-class-2",
+      "userId": "student-05",
+      "name": "CSCI 442 - Operating Systems",
+      "location": "Engineering 305",
+      "days": ["tue", "thu"],
+      "startTime": "14:00",
+      "endTime": "15:50",
+      "termStart": "2026-08-24",
+      "termEnd": "2026-12-11"
+    },
+    {
+      "id": "student-05-class-3",
+      "userId": "student-05",
+      "name": "CSCI 471 - Computer Networks I",
+      "location": "Engineering 118",
+      "days": ["mon", "wed", "fri"],
+      "startTime": "16:00",
+      "endTime": "17:50",
+      "termStart": "2026-08-24",
+      "termEnd": "2026-12-11"
+    }
+  ],
+  "commitments": [
+    {
+      "id": "student-05-commitment-1",
+      "userId": "student-05",
+      "title": "Study group for ML",
+      "kind": "extracurricular",
+      "startAt": "2026-11-20T18:00:00-07:00",
+      "endAt": "2026-11-20T20:00:00-07:00"
+    },
+    {
+      "id": "student-05-commitment-2",
+      "userId": "student-05",
+      "title": "Tutoring shift",
+      "kind": "personal",
+      "startAt": "2026-11-21T10:00:00-07:00",
+      "endAt": "2026-11-21T12:00:00-07:00"
+    },
+    {
+      "id": "student-05-commitment-3",
+      "userId": "student-05",
+      "title": "Late night study session",
+      "kind": "personal",
+      "startAt": "2026-11-22T22:00:00-07:00",
+      "endAt": "2026-11-22T01:00:00-07:00"
+    }
+  ]
+}

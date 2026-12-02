@@ -1,3 +1,14 @@
+/**
+ * Mock student generator
+ * 
+ * This script generates a mock student's tasks using a real student's data from Canvas.
+ * This script outputs a json file named 'canvas_student.json' under eval/fixtures/students
+ * 
+ * This script still injects fake data for commitments and class schedules.
+ * 
+ * Owner: Kadin (Fake student data)
+ */
+
 import dotenv from "dotenv";
 import fs from "node:fs";
 import path from "node:path";

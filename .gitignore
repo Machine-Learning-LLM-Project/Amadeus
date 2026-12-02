@@ -35,6 +35,7 @@ supabase/.branches/
 
 # Eval: cached LLM responses (results summaries are committed)
 eval/.cache/
+eval/results/
 
 # Claude Code personal settings
 .claude/settings.local.json
@@ -52,3 +53,9 @@ Thumbs.db
 
 # typescript
 *.tsbuildinfo
+
+# Aider
+.aider*
+
+# Deepseek Harness
+.dsh*
