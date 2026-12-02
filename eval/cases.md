@@ -144,11 +144,11 @@ npm run check:usage
 ## Running the Full Test Suite
 
 ```bash
-# Mock mode (default, no cost)
-LLM_MODE=mock node run.ts --all-students --mode baseline
+# Mock mode
+LLM_MODE=mock npm run eval
 
-# Live mode (costs money, use sparingly)
-LLM_MODE=live node run.ts --all-students --mode baseline
+# Live mode
+LLM_MODE=live npm run eval
 
 # Check spending after each run
 npm run check:usage
@@ -156,5 +156,5 @@ npm run check:usage
 
 ## Expected Results
 
-- **Baseline mode**: Some tests should fail (up to ~80% failure rate is expected for naive scheduling)
-- **System mode**: Should have much higher success rate (target >90%)
+- **Baseline mode**: All tests should pass
+- **System mode**: Should have a high success rate (target >90%)

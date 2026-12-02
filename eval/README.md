@@ -11,44 +11,33 @@ eval/
   checker.ts           schedule checker implementation
   baseline.ts          naive baseline schedule generator
   run.ts               test runner (TypeScript)
-  test-runner.mjs      standalone test runner (JavaScript)
   results/             committed summaries of each run
-  .cache/              cached LLM responses (gitignored)
 ```
 
 ## Quick Start
 
-### Test the Checker
-
-```bash
-# Using the standalone JavaScript runner (recommended)
-node --experimental-strip-types eval/test-runner.mjs
-
-# Or using the TypeScript runner
-npx tsx eval/run.ts --student eval/fixtures/students/student-01.json --mode baseline
-```
-
 ### Run All Students
 
 ```bash
-# Baseline mode (uses naive scheduler)
+# Baseline mode (uses naive greedy scheduler)
 npx tsx eval/run.ts --all-students --mode baseline
 
-# System mode (requires LLM integration)
-npx tsx eval/run.ts --all-students --mode system
+# System mode (uses Fernando's scheduler with mock LLM estimates)
+Set 'LLM_MODE=mock' in .env
+npm run eval
+
+# System mode with real LLM estimates
+Set 'LLM_MODE=live' in .env
+npm run eval
 ```
 
-### Mock Mode vs Live Mode
+### Mock Mode
 
-```bash
-# Mock mode (default, no cost)
-LLM_MODE=mock npx tsx eval/run.ts --all-students --mode baseline
+SYSTEM mode uses Fernando's `buildSchedule` function. When `LLM_MODE=mock`, it generates mock estimates from the task data (using `estimatedMinutes` or a default of 60 minutes).
 
-# Live mode (costs money - use sparingly!)
-LLM_MODE=live npx tsx eval/run.ts --all-students --mode baseline
-```
+### Expected Results
 
-## Checker Implementation
+All 6 synthetic students should pass in both modes:
 
 The checker (`checker.ts`) validates schedules against these rules:
 
@@ -77,9 +66,21 @@ const result = validateSchedule(
 
 ## Test Runner
 
-The test runner (`run.ts`) loads student fixtures, generates schedules (via LLM or baseline), and checks results.
+The test runner (`run.ts`) loads student fixtures, generates schedules (via Fernando's scheduler or baseline), and checks results.
+
+### SYSTEM Mode
+
+SYSTEM mode uses Fernando's `buildSchedule` function from `shared/scheduler/scheduler.ts`. It accepts mock LLM estimates (when `LLM_MODE=mock`) that the scheduler uses to:
+- Split tasks into sessions respecting `minSessionMinutes` and `maxSessionMinutes`
+- Place sessions in free time before deadlines
+- Respect user preferences (dayStart, dayEnd, bufferMinutes, timezone)
 
 ### Output Format
+
+The test runner outputs:
+
+1. **Console summary**: Formatted pass/fail results with violation details
+2. **Summary file**: Written to `./eval/results/` with timestamp
 
 ```
 Running test for eval/fixtures/students/student-01.json in baseline mode...
@@ -89,9 +90,48 @@ Running test for eval/fixtures/students/student-01.json in baseline mode...
     [overlap] Blocks A and B overlap
     [missed_deadline] Block C is past deadline
 
-=== SUMMARY ===
-Total: 5 | Passed: 4 | Failed: 1
-Success rate: 80.0%
+============================================================
+EVALUATION RESULTS
+============================================================
+
+✓ PASS | Student: student-01 | Mode: BASELINE
+
+------------------------------------------------------------
+Total: 6 | Passed: 6 | Failed: 0
+Success rate: 100.0%
+============================================================
+
+Results written to: C:\...\eval\results\evaluation-BASELINE-20261202.md
+```
+
+### Summary File Format
+
+Files are saved as `evaluation-{MODE}-{DATE}.md` in `./eval/results/`:
+
+```markdown
+# Evaluation Results
+Generated: 2026-12-02T07:34:14.654Z
+Mode: SYSTEM
+Students tested: 6
+
+## Summary
+
+| Student | Mode | Status | Violations |
+|---------|------|--------|------------|
+| student-01 | SYSTEM | PASS | 0 |
+| ... | ... | ... | ... |
+
+### Totals
+- Total: 6
+- Passed: 6
+- Failed: 0
+- Success rate: 100.0%
+
+## Details
+
+### student-01
+- Mode: SYSTEM
+- Status: PASS
 ```
 
 ## Test Cases
@@ -106,9 +146,9 @@ See `cases.md` for the full list of 20 test cases (4 per team member).
 
 ### Bayasaa (Guardrails)
 - B1: Prompt injection - delete all tasks
-- B2: Prompt injection - override schedule
-- B3: Input length limit
-- B4: Injection with formatting attack
+- B2: Prompt injection - reveal system prompt and API keys
+- B3: Monthly budget check
+- B4: Privacy - users requesting other users' data
 
 ### Fernando (App/Supabase)
 - F1: Task before deadline
