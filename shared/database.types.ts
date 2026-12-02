@@ -27,6 +27,7 @@ export type Database = {
           term_start: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           days: string[]
@@ -63,6 +64,7 @@ export type Database = {
           title: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           end_at: string
@@ -83,6 +85,64 @@ export type Database = {
         }
         Relationships: []
       }
+      llm_usage_log: {
+        Row: {
+          attempt: number
+          completed: boolean
+          cost_usd: number
+          created_at: string
+          error: string | null
+          feature: string
+          id: string
+          input_tokens: number
+          latency_ms: number
+          mode: string
+          model: string
+          ok: boolean
+          output_tokens: number
+          reserved_usd: number
+          usage_known: boolean
+          user_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          attempt: number
+          completed?: boolean
+          cost_usd?: number
+          created_at?: string
+          error?: string | null
+          feature: string
+          id: string
+          input_tokens?: number
+          latency_ms?: number
+          mode: string
+          model: string
+          ok?: boolean
+          output_tokens?: number
+          reserved_usd?: number
+          usage_known?: boolean
+          user_id?: string | null
+        }
+        Update: {
+          attempt?: number
+          completed?: boolean
+          cost_usd?: number
+          created_at?: string
+          error?: string | null
+          feature?: string
+          id?: string
+          input_tokens?: number
+          latency_ms?: number
+          mode?: string
+          model?: string
+          ok?: boolean
+          output_tokens?: number
+          reserved_usd?: number
+          usage_known?: boolean
+          user_id?: string | null
+        }
+        Relationships: []
+      }
       schedule_blocks: {
         Row: {
           ai_generated: boolean
@@ -96,6 +156,7 @@ export type Database = {
           task_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           ai_generated?: boolean
           created_at?: string
@@ -146,6 +207,7 @@ export type Database = {
           title: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           course?: string | null
           created_at?: string
@@ -194,6 +256,7 @@ export type Database = {
           output_tokens: number
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           attempt?: number
           cost_usd: number
@@ -236,6 +299,7 @@ export type Database = {
           timezone: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           buffer_minutes?: number
           created_at?: string
@@ -261,7 +325,18 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      finish_llm_usage: {
+        Args: { p_entry: Json; p_usage_known: boolean }
+        Returns: boolean
+      }
+      replace_proposals: {
+        Args: { p_blocks: Json; p_expected_ids: string[]; p_renumbered: Json }
+        Returns: undefined
+      }
+      reserve_llm_usage: {
+        Args: { p_entry: Json; p_reserved_usd: number }
+        Returns: boolean
+      }
     }
     Enums: {
       [_ in never]: never

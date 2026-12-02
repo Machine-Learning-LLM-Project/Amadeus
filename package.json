@@ -46,6 +46,7 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
+    "test:scheduler": "node --experimental-strip-types --test scripts/scheduler.test.mjs",
     "test:bayasaa": "node --experimental-strip-types --test eval/bayasaa/guardrails.test.mjs",
     "usage:summary": "node --experimental-strip-types eval/bayasaa/summarize-usage.mjs",
     "check:secrets": "node scripts/check-secrets.mjs",
