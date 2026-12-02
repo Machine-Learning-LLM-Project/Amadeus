@@ -54,6 +54,7 @@
     "test:llm-mock": "node --experimental-strip-types --test scripts/mock-task-estimates.test.mjs",
     "test:application-mock": "node --experimental-strip-types --test scripts/application-mock-estimates.test.mjs",
     "test:estimation-service": "node --experimental-strip-types --test scripts/estimation-service.test.mjs",
+    "test:scheduling-service": "tsx --test scripts/scheduling-service.test.mjs",
     "test:estimation-live": "node --experimental-strip-types --test scripts/estimation-live.test.mjs",
     "test:estimation-prompt": "node --experimental-strip-types --test scripts/task-estimation-prompt.test.mjs",
     "test:openai-provider": "node --experimental-strip-types --test scripts/openai-provider.test.mjs",
