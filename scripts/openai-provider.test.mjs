@@ -39,11 +39,16 @@ const response = (changes = {}) => ({
 const jsonResponse = (value, status = 200) => new Response(JSON.stringify(value), { status,
   headers: { 'Content-Type': 'application/json' } });
 
-function harness(handler = () => jsonResponse(response()), configuration = {}) {
+function harness(handler = () => jsonResponse(response()), configuration = {},
+  counter = () => jsonResponse({ object: 'response.input_tokens', input_tokens: 100 })) {
   const calls = [];
+  const countCalls = [];
   const provider = createOpenAIProvider({ apiKey: credential, timeoutMs: 1000,
-    fetch: async (...args) => { calls.push(args); return handler(...args); }, ...configuration });
-  return { provider, calls };
+    fetch: async (...args) => {
+      if (args[0].endsWith('/input_tokens')) { countCalls.push(args); return counter(...args); }
+      calls.push(args); return handler(...args);
+    }, ...configuration });
+  return { provider, calls, countCalls };
 }
 
 function guarded(provider, store = new MemoryUsageStore(), inspect = (value) => {
@@ -114,8 +119,8 @@ test('actual token totals, including reasoning, settle through the existing usag
   assert.equal(calls.length, 1);
 });
 
-test('offline bound covers the full model input ceiling, schema/framing and Standard long-context cost', async () => {
-  const { provider, calls } = harness();
+test('failed counting retains the full model ceiling and Standard long-context reservation', async () => {
+  const { provider, calls, countCalls } = harness(undefined, {}, () => jsonResponse({}));
   const base = { ...request, messages: [context.messages[0], { role: 'user', content: '{}' }] };
   const small = await provider.inputTokenUpperBound(base, z.object({ value: z.string() }));
   const withSchema = await provider.inputTokenUpperBound(base, context.schema);
@@ -123,6 +128,7 @@ test('offline bound covers the full model input ceiling, schema/framing and Stan
   assert.equal(withSchema, small, 'The model ceiling covers every supported schema');
   assert.equal(await provider.inputTokenUpperBound(unicode, context.schema), withSchema);
   assert.equal(calls.length, 0);
+  assert.equal(countCalls.length, 3);
   const bound = await provider.inputTokenUpperBound(request, context.schema);
   await provider.invoke(request, context.schema);
   assert.ok(bound > new TextEncoder().encode(calls[0][1].body).length);

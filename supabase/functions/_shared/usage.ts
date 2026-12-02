@@ -41,8 +41,10 @@ export type LiveProvider = {
   prices: z.infer<typeof PricesSchema>;
   /** Must be verified against course/provider pricing before enabling live mode. */
   pricingVerified: boolean;
-  /** Must bound ALL billed input, including structured-output schema overhead. */
-  inputTokenUpperBound(request: ModelRequest, schema: z.ZodType): Promise<number>;
+  /** Must bound ALL billed input, including structured-output schema overhead.
+   * A remote preflight here must be verified free; paid generation follows reserve().
+   */
+  inputTokenUpperBound(request: ModelRequest, schema: z.ZodType): number | Promise<number>;
   /** Must enforce the supplied model, token cap and response schema. No internal retries.
    * Return ProviderResult with error for terminal failures whose usage is known;
    * throw only when usage/cost is unknown, so the reservation stays held.
