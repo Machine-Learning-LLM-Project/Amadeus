@@ -118,7 +118,7 @@ test('unconfigured live mode fails explicitly and never falls back to mock', asy
   assert.equal(input.store.rows.size, 0);
 });
 
-// Pure in-process stand-in for a future live adapter; never sends a network request.
+// Pure in-process provider stand-in; never sends a network request.
 function provider(output, inspectRequest = () => {}) {
   return {
     prices: { input: 0.1, output: 0.5 }, pricingVerified: true,
@@ -130,7 +130,7 @@ function provider(output, inspectRequest = () => {}) {
   };
 }
 
-test('future async provider boundary uses guarded model/token caps and JSON task data', async () => {
+test('injected async provider uses guarded model/token caps and JSON task data', async () => {
   const output = { estimates: (await estimateTasks(options())).estimates };
   const input = options(undefined, { mode: 'live', provider: provider(output, (request, schema) => {
     assert.equal(request.model, 'gpt-6-luna');

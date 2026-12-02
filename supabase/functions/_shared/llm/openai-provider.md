@@ -1,10 +1,11 @@
 # OpenAI Responses provider
 
 `createOpenAIProvider({ apiKey, fetch?, timeoutMs? }): LiveProvider` is a
-server/eval-only HTTP adapter. It is not connected to `estimateTasks()` and does
-not select live mode, read environment variables/files, load credentials, write
-usage rows, or retry. A future trusted server caller supplies its secret and passes
-the provider to `runGuardedCall()`, which reserves budget before HTTP. Never call
+server/eval-only HTTP adapter selected by `estimateTasks()` only in explicit live
+mode. It does not itself select live mode, read environment variables/files, load
+credentials, write usage rows, or retry. The service resolves trusted runtime
+configuration and passes the provider to `runGuardedCall()`, which reserves budget
+before generation. Never call
 `invoke()` directly in application code. Tests substitute `fetch` and use only
 synthetic responses. No SDK or additional dependency is needed.
 

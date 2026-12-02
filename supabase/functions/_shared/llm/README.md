@@ -14,11 +14,11 @@ duplicate, combined, empty, or unknown task sets throw an unsupported-input erro
 malformed tasks throw a Zod error. No task is updated, and `priorityRank` remains
 separate from `Task.priority`.
 
-Use `getTaskEstimates(tasks, mode)` as the server-side entry point. It delegates to
+Use `getTaskEstimates(tasks, mode)` for the synchronous fixture API. It delegates to
 the existing mock provider and preserves its schema validation and input errors.
 Pass the server's `LLM_MODE` value explicitly: `undefined`, an omitted argument,
-or `''` defaults to mock; `'mock'` selects mock; `'live'` throws because the live
-provider is not implemented. Other values, including whitespace or different
+or `''` defaults to mock; `'mock'` selects mock; `'live'` throws and directs callers
+to the asynchronous, guarded `estimateTasks()` service. Other values, including whitespace or different
 capitalization, throw an unsupported-mode error. Live never falls back to mock.
 
 The module does not read environment variables itself. A future Supabase Edge

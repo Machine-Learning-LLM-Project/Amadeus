@@ -78,8 +78,8 @@ test('missing, explicit mock, and empty mode configuration return the existing v
 
 test('live mode fails explicitly without falling back to mock', () => {
   const scenario = getMockTaskScenarios()[0];
-  assert.throws(() => getTaskEstimates(scenario.tasks, 'live'), /live task-estimate provider has not been implemented/);
-  assert.throws(() => getTaskEstimates([], 'live'), /live task-estimate provider has not been implemented/);
+  assert.throws(() => getTaskEstimates(scenario.tasks, 'live'), /use estimateTasks\(\)/);
+  assert.throws(() => getTaskEstimates([], 'live'), /use estimateTasks\(\)/);
 });
 
 test('unsupported mode values are rejected', () => {
