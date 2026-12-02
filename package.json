@@ -49,7 +49,7 @@
     "test:bayasaa": "node --experimental-strip-types --test eval/bayasaa/guardrails.test.mjs",
     "usage:summary": "node --experimental-strip-types eval/bayasaa/summarize-usage.mjs",
     "check:secrets": "node scripts/check-secrets.mjs",
-
+    "test:llm-mock": "node --experimental-strip-types --test scripts/mock-task-estimates.test.mjs",
     "check": "npm run typecheck && npm run lint && npm run check:secrets",
     "db:types": "supabase gen types typescript --remote --schema public > shared/database.types.ts",
     "check:rls": "tsx --env-file=.env scripts/check-rls.ts",
