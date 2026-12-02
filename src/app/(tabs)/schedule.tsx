@@ -4,7 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { clockLabel, entriesForDay, moveDay } from '@/components/day-agenda';
 import { Action } from '@/components/record-list';
 import { usePlanner } from '@/components/use-planner';
-import { decideBlock } from '@/lib/planner';
+import { decideBlock, planSchedule } from '@/lib/planner';
 
 const dateHeading = new Intl.DateTimeFormat('en-US', {
   weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC',
@@ -21,7 +21,28 @@ export default function ScheduleScreen() {
   const [chosenDay, setDay] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const [message, setMessage] = useState('');
+  const [warnings, setWarnings] = useState<string[]>([]);
   const lock = useRef(false);
+
+  async function plan() {
+    if (lock.current) return;
+    lock.current = true;
+    setSaving('plan');
+    setMessage('');
+    setWarnings([]);
+    try {
+      const result = await planSchedule();
+      setMessage(result.added === 0 ? 'Nothing new to schedule.'
+        : `Proposed ${result.added} work ${result.added === 1 ? 'session' : 'sessions'}. Accept or reject each one below.`);
+      setWarnings(result.warnings);
+    } catch {
+      setMessage('Couldn’t build a schedule. Try again in a moment.');
+    } finally {
+      await refresh();
+      lock.current = false;
+      setSaving(null);
+    }
+  }
 
   async function decide(id: string, status: 'accepted' | 'rejected') {
     if (lock.current) return;
@@ -80,8 +101,12 @@ export default function ScheduleScreen() {
           );
         })}
       </View>
+      <View style={styles.plan}>
+        <Action title={saving === 'plan' ? 'Planning…' : 'Plan my week'} disabled={saving !== null} onPress={plan} />
+      </View>
       <View style={styles.agenda}>
         {!!message && <Text accessibilityLiveRegion="polite" style={styles.detail}>{message}</Text>}
+        {warnings.map(warning => <Text key={warning} style={styles.warning}>{warning}</Text>)}
         {entries.map(entry => {
           const color = palette[entry.kind];
           return (
@@ -126,6 +151,8 @@ const styles = StyleSheet.create({
   weekday: { color: '#52605A', fontSize: 12 },
   number: { color: '#243D31', fontWeight: '700', fontSize: 18, marginTop: 3 },
   white: { color: '#FFFFFF' },
+  plan: { flexDirection: 'row', marginTop: 16 },
+  warning: { color: '#7D532E', fontSize: 14, lineHeight: 20 },
   agenda: { marginTop: 24, gap: 12 },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   hours: { minWidth: 72, paddingTop: 12, gap: 4 },
