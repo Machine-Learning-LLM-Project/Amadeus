@@ -18,14 +18,13 @@ import { z } from 'zod';
 import {
   ScheduleBlockSchema,
   ViolationSchema,
-  ViolationKindSchema,
   CheckResultSchema,
 } from '../shared/schemas/schedule.ts';
 import { ClassMeetingSchema } from '../shared/schemas/class-meeting.ts';
 import { CommitmentSchema } from '../shared/schemas/commitment.ts';
 import { UserPreferencesSchema } from '../shared/schemas/preferences.ts';
 import { TaskSchema } from '../shared/schemas/task.ts';
-import { Id, IsoDateTime } from '../shared/schemas/common.ts';
+import { IsoDateTime } from '../shared/schemas/common.ts';
 
 /** Parse HH:MM to minutes since midnight. */
 function parseTimeOfDay(time: string): number {
@@ -45,11 +44,6 @@ function parseIsoDateTime(dt: IsoDateTime): Date {
   return new Date(cleaned);
 }
 
-/** Format Date to ISO datetime string with timezone offset. */
-function formatIsoDateTime(date: Date): IsoDateTime {
-  return date.toISOString();
-}
-
 /** Check if two datetime ranges overlap. */
 function rangesOverlap(start1: IsoDateTime, end1: IsoDateTime, start2: IsoDateTime, end2: IsoDateTime): boolean {
   const s1 = parseIsoDateTime(start1);
@@ -59,13 +53,6 @@ function rangesOverlap(start1: IsoDateTime, end1: IsoDateTime, start2: IsoDateTi
 
   // Two ranges overlap if one starts before the other ends
   return s1 < e2 && s2 < e1;
-}
-
-/** Check if a datetime is before another (accounting for timezone). */
-function isBefore(a: IsoDateTime, b: IsoDateTime): boolean {
-  const da = parseIsoDateTime(a);
-  const db = parseIsoDateTime(b);
-  return da < db;
 }
 
 /** Check if a datetime is after another. */
