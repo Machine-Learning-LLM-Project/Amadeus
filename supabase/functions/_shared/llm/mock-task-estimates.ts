@@ -6,17 +6,22 @@ import { getMockTaskScenarios } from './mock-task-scenarios.ts';
 /** Server-side fixture lookup. No model call or task updates are performed. */
 export function getMockTaskEstimates(tasks: readonly Task[]): TaskEstimatesResponse {
   const parsedTasks = TaskSchema.array().parse(tasks);
+  const response = findMockTaskEstimates(parsedTasks);
+  if (!response) {
+    throw new Error('Unsupported mock task inputs. Supply a complete, unchanged task set from getMockTaskScenarios().');
+  }
+  return response;
+}
+
+/** Exact fixture match for already-validated tasks; undefined allows a general mock fallback. */
+export function findMockTaskEstimates(tasks: readonly Task[]): TaskEstimatesResponse | undefined {
   const taskFields = Object.keys(TaskSchema.shape) as (keyof Task)[];
   const scenario = getMockTaskScenarios().find((candidate) => (
-    candidate.tasks.length === parsedTasks.length &&
-    candidate.tasks.every((expected) => parsedTasks.some((task) => (
+    candidate.tasks.length === tasks.length &&
+    candidate.tasks.every((expected) => tasks.some((task) => (
       taskFields.every((field) => task[field] === expected[field])
     )))
   ));
 
-  if (!scenario) {
-    throw new Error('Unsupported mock task inputs. Supply a complete, unchanged task set from getMockTaskScenarios().');
-  }
-
-  return scenario.response;
+  return scenario?.response;
 }
