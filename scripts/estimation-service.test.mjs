@@ -3,6 +3,7 @@ import test from 'node:test';
 import { estimateTasks } from '../supabase/functions/_shared/estimation-service.ts';
 import { GuardrailError } from '../supabase/functions/_shared/guardrails.ts';
 import { getMockTaskScenarios } from '../supabase/functions/_shared/llm/mock-task-scenarios.ts';
+import { buildTaskEstimationRequest } from '../supabase/functions/_shared/llm/task-estimation-prompt.ts';
 import { MemoryUsageStore } from '../eval/bayasaa/memory-usage-store.ts';
 import { validateTaskEstimatesResponse } from '../shared/llm/task-estimate.ts';
 import { UserPreferencesSchema } from '../shared/schemas/preferences.ts';
@@ -131,13 +132,18 @@ function provider(output, inspectRequest = () => {}) {
 
 test('future async provider boundary uses guarded model/token caps and JSON task data', async () => {
   const output = { estimates: (await estimateTasks(options())).estimates };
-  const input = options(undefined, { mode: 'live', provider: provider(output, (request) => {
+  const input = options(undefined, { mode: 'live', provider: provider(output, (request, schema) => {
     assert.equal(request.model, 'gpt-6-luna');
     assert.equal(request.maxOutputTokens, 1500);
     assert.ok(!request.messages[0].content.includes('Fictional assignment'));
     const payload = JSON.parse(request.messages[1].content);
     assert.equal(payload.tasks[0].title, 'Fictional assignment');
     assert.equal(payload.tasks[0].userId, undefined);
+    const expected = buildTaskEstimationRequest(input.tasks, {
+      maxSessionMinutes: 90, defaultMinSessionMinutes: DEFAULT_MIN_SESSION_MINUTES,
+    });
+    assert.deepEqual(request.messages, expected.messages);
+    assert.equal(schema, expected.schema);
   }) });
   const result = await estimateTasks(input);
   assert.equal(result.source, 'llm');
