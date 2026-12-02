@@ -52,3 +52,9 @@ Thumbs.db
 
 # typescript
 *.tsbuildinfo
+
+# Aider
+.aider*
+
+# Deepseek Harness
+.dsh*
