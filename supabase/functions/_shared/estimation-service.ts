@@ -3,6 +3,7 @@ import {
   TaskEstimateLimitsSchema, validateTaskEstimatesResponse,
 } from '../../../shared/llm/task-estimate.ts';
 import { LlmModeSchema } from '../../../shared/schemas/usage.ts';
+import { validateCorrectionFeedback } from '../../../shared/schemas/correction-feedback.ts';
 import { DEFAULT_MIN_SESSION_MINUTES } from '../../../shared/scheduler/scheduler.ts';
 import { checkTasks, checkText, GuardrailError } from './guardrails.ts';
 import { buildApplicationMockEstimates } from './llm/application-mock-estimates.ts';
@@ -20,6 +21,7 @@ export async function estimateTasks(options: {
   store: UsageStore;
   mode?: string;
   attempt?: number;
+  correctionFeedback?: unknown;
   /** Trusted server dependency, never supplied by client request data. */
   provider?: LiveProvider;
   /** Server runtime only (for example, name => Deno.env.get(name)). No ambient env/file access. */
@@ -35,6 +37,16 @@ export async function estimateTasks(options: {
   });
   if (!parsedLimits.success) throw new GuardrailError('invalid_estimation_limits');
   const limits = parsedLimits.data;
+  let correctionFeedback;
+  if (options.correctionFeedback !== undefined) {
+    try {
+      correctionFeedback = validateCorrectionFeedback(options.correctionFeedback, tasks, limits);
+      if (correctionFeedback.previousAttempt + 1 !== (options.attempt ?? 1)) throw new Error('Invalid attempt');
+    } catch {
+      throw new GuardrailError('invalid_correction_feedback');
+    }
+    correctionFeedback.violations.forEach(violation => checkText(violation.message));
+  }
   function readEnv(name: 'LLM_MODE' | 'OPENAI_MODEL' | 'OPENAI_API_KEY') {
     try { return options.getEnv?.(name); }
     catch { throw new GuardrailError('invalid_live_configuration'); }
@@ -44,7 +56,7 @@ export async function estimateTasks(options: {
     ? 'mock' : configuredMode);
   if (!parsedMode.success) throw new GuardrailError('invalid_call_options');
   const mode = parsedMode.data;
-  const request = buildTaskEstimationRequest(tasks, limits);
+  const request = buildTaskEstimationRequest(tasks, limits, correctionFeedback);
   let provider = options.provider;
   if (mode === 'live' && provider === undefined) {
     const model = readEnv('OPENAI_MODEL');

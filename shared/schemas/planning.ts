@@ -51,6 +51,7 @@ export const SchedulingFailureReasonSchema = z.enum([
   'provider_usage_unknown', 'provider_token_bound_exceeded', 'provider_refusal',
   'provider_incomplete', 'provider_api_error', 'provider_authentication_failed',
   'provider_rate_limited', 'provider_network_error', 'provider_timeout', 'model_call_failed',
+  'invalid_correction_feedback',
 ]);
 
 export const SchedulingAttemptResultSchema = z.discriminatedUnion('status', [

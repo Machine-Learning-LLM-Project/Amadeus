@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_LOOP_ATTEMPTS } from '../../../shared/constants.ts';
 
 import type { validateSchedule } from '../../../eval/checker.ts';
 import { validateTaskEstimatesResponse } from '../../../shared/llm/task-estimate.ts';
@@ -30,6 +31,7 @@ export type SchedulingOptions = Omit<EstimationOptions, 'tasks' | 'maxSessionMin
   preferences: unknown;
   existingBlocks?: unknown;
   now: Date | string;
+  attempt?: number;
 };
 
 export type SchedulingDependencies = {
@@ -53,7 +55,8 @@ export async function planSchedulingAttempt(
   let failure: SchedulingFailureCode = 'invalid_input';
   try {
     const now = options.now instanceof Date ? options.now : IsoDateTimeSchema.parse(options.now);
-    planningTime = new Date(now).toISOString();
+    planningTime = IsoDateTimeSchema.parse(new Date(now).toISOString());
+    const attempt = z.number().int().min(1).max(MAX_LOOP_ATTEMPTS).parse(options.attempt ?? 1);
     const userId = IdSchema.parse(options.authenticatedUserId);
     const tasks = checkTasks(options.tasks, userId);
     const classes = z.array(ClassMeetingSchema).parse(options.classes);
@@ -80,10 +83,14 @@ export async function planSchedulingAttempt(
       authenticatedUserId: userId, tasks: structuredClone(activeTasks),
       maxSessionMinutes: preferences.maxSessionMinutes, store: options.store,
       mode: options.mode, provider: options.provider, getEnv: options.getEnv,
-      fetch: options.fetch, timeoutMs: options.timeoutMs, attempt: 1,
+      fetch: options.fetch, timeoutMs: options.timeoutMs, attempt,
+      correctionFeedback: options.correctionFeedback,
     });
     failure = 'invalid_estimates';
     const estimation = PlanningEstimationSchema.parse(rawEstimation);
+    if ((options.mode === 'mock' || options.mode === 'live') && estimation.mode !== options.mode) {
+      throw new Error('Invalid estimation mode');
+    }
     validateTaskEstimatesResponse(estimation, activeTasks, {
       maxSessionMinutes: preferences.maxSessionMinutes,
       defaultMinSessionMinutes: DEFAULT_MIN_SESSION_MINUTES,

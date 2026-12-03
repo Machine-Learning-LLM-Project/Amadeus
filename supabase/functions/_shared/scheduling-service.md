@@ -5,6 +5,10 @@
 server/eval helper, with no endpoint, retry, explanation, proposal persistence,
 or frontend integration.
 
+For bounded correction across attempts, use
+[`planSchedulingWorkflow()`](scheduling-workflow.md). This helper still performs
+one attempt and retains its existing result shape.
+
 ## Calling the service
 
 ```ts
@@ -35,7 +39,7 @@ scheduling uses that instant. The scheduler reports `generatedAt` at second
 precision, while `planningTime` preserves the supplied milliseconds.
 
 Only todo/scheduled tasks are estimated. The estimation call receives the saved
-maximum session length and attempt 1. Its result is checked again for task
+maximum session length and `attempt` (default 1, validated within 1-3). Its result is checked again for task
 coverage, ranks, session totals/limits, and consistent mock/live provenance before
 reaching the scheduler. Existing server-only estimation options (`mode`,
 `provider`, `getEnv`, `fetch`, `timeoutMs`) are forwarded; no ambient environment
@@ -167,9 +171,9 @@ by [Supabase's dependency guidance](https://supabase.com/docs/guides/functions/d
 The literal deferred import currently crosses into `eval/`; coordinate any move
 with Kadin and include that file in future packaging.
 
-This helper still logs attempt 1. A future bounded loop must deliberately extend
-that input and pass its actual attempt number, alongside validated correction
-feedback. No retries or correction feedback are implemented here.
+The bounded workflow passes the actual `attempt` and structured `correctionFeedback`
+to this helper and the existing estimation service. Direct callers can still omit
+both for a single initial attempt. The helper does not retry on its own.
 
 ## Verification and review
 
