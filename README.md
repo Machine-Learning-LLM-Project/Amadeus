@@ -44,6 +44,11 @@ npx expo start
 
 Then press `w` for web, `a` for the Android emulator, or `i` for the iOS simulator (macOS), or scan the QR code with Expo Go. Use **Create account** on the sign-in screen the first time. Use a made-up email if you like, since email confirmation is off during development.
 
+Weekly planning is disabled until the authenticated backend is approved for testing.
+Saved schedules and accept/reject controls remain available. See
+[weekly planning integration](docs/planning-frontend.md) for configuration, result
+handling and completely simulated local browser checks.
+
 ## Checks
 
 ```bash
