@@ -60,6 +60,8 @@
     "test:schedule-explanation": "tsx --test scripts/schedule-explanation.test.mjs",
     "test:planning-endpoint": "tsx --test scripts/planning-endpoint.test.mjs",
     "test:planning-client": "tsx --test scripts/planning-client.test.mjs",
+    "test:gilberto-evaluation": "tsx --test scripts/gilberto-evaluation.test.mjs",
+    "eval:gilberto": "tsx eval/gilberto/run.mjs",
     "test:estimation-live": "node --experimental-strip-types --test scripts/estimation-live.test.mjs",
     "test:estimation-prompt": "node --experimental-strip-types --test scripts/task-estimation-prompt.test.mjs",
     "test:openai-provider": "node --experimental-strip-types --test scripts/openai-provider.test.mjs",
