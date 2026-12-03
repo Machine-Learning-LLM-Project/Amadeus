@@ -14,6 +14,7 @@ export * from './schemas/scheduling-workflow.ts';
 export * from './schemas/usage.ts';
 export * from './llm/task-estimate.ts';
 export * from './llm/schedule-proposal.ts';
+export * from './llm/schedule-explanation.ts';
 export * from './llm/morning-brief.ts';
 export * from './scheduler/time.ts';
 export * from './scheduler/scheduler.ts';

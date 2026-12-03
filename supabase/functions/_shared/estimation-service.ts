@@ -1,14 +1,12 @@
-import { ALLOWED_MODEL } from '../../../shared/constants.ts';
 import {
   TaskEstimateLimitsSchema, validateTaskEstimatesResponse,
 } from '../../../shared/llm/task-estimate.ts';
-import { LlmModeSchema } from '../../../shared/schemas/usage.ts';
 import { validateCorrectionFeedback } from '../../../shared/schemas/correction-feedback.ts';
 import { DEFAULT_MIN_SESSION_MINUTES } from '../../../shared/scheduler/scheduler.ts';
 import { checkTasks, checkText, GuardrailError } from './guardrails.ts';
 import { buildApplicationMockEstimates } from './llm/application-mock-estimates.ts';
 import { buildTaskEstimationRequest } from './llm/task-estimation-prompt.ts';
-import { createOpenAIProvider } from './llm/openai-provider.ts';
+import { resolveLlmMode, resolveLiveProvider } from './llm/provider-config.ts';
 import { runGuardedCall, type LiveProvider, type UsageStore } from './usage.ts';
 
 /** Server/eval only. Authenticate first; pass a database-backed store in production.
@@ -47,23 +45,9 @@ export async function estimateTasks(options: {
     }
     correctionFeedback.violations.forEach(violation => checkText(violation.message));
   }
-  function readEnv(name: 'LLM_MODE' | 'OPENAI_MODEL' | 'OPENAI_API_KEY') {
-    try { return options.getEnv?.(name); }
-    catch { throw new GuardrailError('invalid_live_configuration'); }
-  }
-  const configuredMode = options.mode === undefined ? readEnv('LLM_MODE') : options.mode;
-  const parsedMode = LlmModeSchema.safeParse(configuredMode === undefined || configuredMode === ''
-    ? 'mock' : configuredMode);
-  if (!parsedMode.success) throw new GuardrailError('invalid_call_options');
-  const mode = parsedMode.data;
+  const mode = resolveLlmMode(options);
   const request = buildTaskEstimationRequest(tasks, limits, correctionFeedback);
-  let provider = options.provider;
-  if (mode === 'live' && provider === undefined) {
-    const model = readEnv('OPENAI_MODEL');
-    if (model !== undefined && model !== ALLOWED_MODEL) throw new GuardrailError('invalid_live_configuration');
-    provider = createOpenAIProvider({ apiKey: readEnv('OPENAI_API_KEY'),
-      fetch: options.fetch, timeoutMs: options.timeoutMs });
-  }
+  const provider = mode === 'live' ? resolveLiveProvider(options) : undefined;
   const response = await runGuardedCall({
     call: {
       userId: options.authenticatedUserId, feature: 'estimate', mode,

@@ -4,6 +4,10 @@
 correction using `planSchedulingAttempt()` and its existing component dependencies.
 It has no endpoint, explanation, task/schedule persistence, or acceptance authority.
 
+For optional explanations after selection, use
+[`planAndExplainSchedule()`](explanation-service.md). It composes this workflow
+with a separately guarded explanation operation without adding planning attempts.
+
 ```ts
 const result = await planSchedulingWorkflow({
   authenticatedUserId: verifiedUser.id,
