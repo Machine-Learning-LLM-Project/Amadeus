@@ -72,6 +72,10 @@ coverage, termination, candidate selection and correspondence with history.
 The estimator verifies feedback references, prior estimate semantics, coverage,
 duration floors, and attempt sequence before resolving live configuration. Existing
 text guardrails inspect all checker messages before selecting this context.
+Copies of validated whole UUID block references are replaced with `[block]` in that
+prose, while structured references remain intact. This avoids UUID/phone-number
+false positives without exempting prefixes in longer tokens, arbitrary IDs or
+other message text.
 Oversized messages or missing referenced blocks stop correction rather than
 silently truncating essential feedback. The prompt builder
 validates feedback again and places it only in the JSON user message. System

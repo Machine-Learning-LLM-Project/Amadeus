@@ -165,8 +165,10 @@ Deno 2.9.6 type-checking and mock invocation also passed with the existing
 function dependency map; default and injected checker paths both worked with
 network, environment and file-read permissions denied. Deno handles this unused
 type import, so the native Node issue is not evidence of an Edge runtime failure.
-Actual Supabase bundling/execution remains unverified: no endpoint or deployment
-was added. A future endpoint needs its own dependency configuration, as required
+The authenticated `plan-week` entry now has its own dependency configuration and
+has passed Deno checks and local bundling with this checker included. Restricted
+local execution uses simulated HTTP; hosted Supabase execution remains unverified.
+Each endpoint needs its own dependency configuration, as required
 by [Supabase's dependency guidance](https://supabase.com/docs/guides/functions/dependencies).
 The literal deferred import currently crosses into `eval/`; coordinate any move
 with Kadin and include that file in future packaging.

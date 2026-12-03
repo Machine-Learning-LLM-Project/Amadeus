@@ -57,6 +57,7 @@
     "test:scheduling-service": "tsx --test scripts/scheduling-service.test.mjs",
     "test:scheduling-workflow": "tsx --test scripts/scheduling-workflow.test.mjs",
     "test:schedule-explanation": "tsx --test scripts/schedule-explanation.test.mjs",
+    "test:planning-endpoint": "tsx --test scripts/planning-endpoint.test.mjs",
     "test:estimation-live": "node --experimental-strip-types --test scripts/estimation-live.test.mjs",
     "test:estimation-prompt": "node --experimental-strip-types --test scripts/task-estimation-prompt.test.mjs",
     "test:openai-provider": "node --experimental-strip-types --test scripts/openai-provider.test.mjs",

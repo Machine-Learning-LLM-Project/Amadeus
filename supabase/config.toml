@@ -428,3 +428,7 @@ enabled = true
 [functions.morning-brief]
 # The handler verifies the user's token with Supabase Auth before loading any records.
 verify_jwt = false
+
+[functions.plan-week]
+# The handler verifies the bearer token through Supabase Auth before reading records.
+verify_jwt = false

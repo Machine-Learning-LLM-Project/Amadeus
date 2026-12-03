@@ -25,7 +25,10 @@ not store original task deadlines or titles, so it cannot independently detect
 every stale standalone task snapshot.
 
 The composition keeps the selected workflow's effective mode for explanation,
-without reading `LLM_MODE` a second time. Standalone callers can explicitly choose
+without reading `LLM_MODE` a second time, unless its trusted `explanationMode`
+option explicitly overrides it. The `plan-week` endpoint uses this option to keep
+deterministic explanation enabled by default even with live estimation.
+Standalone callers can explicitly choose
 a different explanation mode without changing schedule provenance. Calling the
 bounded workflow directly continues to perform estimation and correction only.
 Calling the composition opts into at most one additional live generation when live

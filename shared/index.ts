@@ -9,6 +9,7 @@ export * from './schemas/commitment.ts';
 export * from './schemas/preferences.ts';
 export * from './schemas/schedule.ts';
 export * from './schemas/planning.ts';
+export * from './schemas/planning-endpoint.ts';
 export * from './schemas/correction-feedback.ts';
 export * from './schemas/scheduling-workflow.ts';
 export * from './schemas/usage.ts';

@@ -163,8 +163,25 @@ export async function planSchedulingWorkflow(
       !coverage.tasks.some(row => row.missingMinutes > 0 && hasChoice(row.taskId)))) return finish('not_correctable');
     if (attempt === MAX_LOOP_ATTEMPTS) return finish('attempt_limit');
     try {
-      result.checkResult.violations.forEach(violation => checkText(violation.message));
-      const violations = result.checkResult.violations.slice(0, 20);
+      const checkedViolations = result.checkResult.violations.map(violation => {
+        let message = violation.message;
+        for (const id of violation.blockIds) {
+          const parts = id.split(':');
+          const uuidReference = z.uuid().safeParse(id).success || (parts.length === 2 &&
+            z.uuid().safeParse(parts[0]).success && /^[1-9]\d*$/.test(parts[1]));
+          if (uuidReference) message = message.replaceAll(id, (reference: string, position: number, text: string) => {
+            const before = text[position - 1] ?? ' ';
+            const after = text[position + reference.length] ?? ' ';
+            const next = text[position + reference.length + 1];
+            const wholeReference = /[\s([{'",;]/.test(before) && (/[\s)\]}'",;!?]/.test(after) ||
+              (after === '.' && (next === undefined || /\s/.test(next))));
+            return wholeReference ? '[block]' : reference;
+          });
+        }
+        checkText(message);
+        return { ...violation, message };
+      });
+      const violations = checkedViolations.slice(0, 20);
       const referenced = new Set(violations.flatMap(violation => violation.blockIds));
       const affectedIds = new Set([...affectedBlocks.filter(block => referenced.has(block.id)).map(block => block.taskId),
         ...result.unplaced.map(work => work.taskId),

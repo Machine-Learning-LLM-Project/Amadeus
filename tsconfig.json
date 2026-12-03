@@ -11,5 +11,5 @@
     }
   },
   "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"],
-  "exclude": ["node_modules", "supabase/functions/morning-brief/index.ts"]
+  "exclude": ["node_modules", "supabase/functions/morning-brief/index.ts", "supabase/functions/plan-week/index.ts"]
 }
