@@ -395,6 +395,32 @@ test('morning brief remains compatible with both legacy and OpenAI providers and
   assert.equal([...store.rows.values()][0].costUsd, 0);
 });
 
+test('MORNING_BRIEF_MODE selects the live brief only when explicitly set, with a small token cap', async () => {
+  const seen = [];
+  const provider = { prices: { input: 0.1, output: 0.5 }, pricingVerified: true,
+    async inputTokenUpperBound() { return 100; },
+    async invoke(request) { seen.push(request); return { output: MOCK_MORNING_BRIEF, inputTokens: 10, outputTokens: 5 }; } };
+  for (const value of [undefined, '', 'mock']) {
+    const result = await generateMorningBrief({ authenticatedUserId: SYNTHETIC_USER, context: briefContext,
+      provider, store: new MemoryUsageStore(), getEnv: name => name === 'MORNING_BRIEF_MODE' ? value : undefined });
+    assert.equal(result.mode, 'mock');
+  }
+  assert.equal(seen.length, 0, 'Missing, empty or mock brief mode must not invoke the provider');
+  // LLM_MODE is never consulted for the brief, so live planning cannot switch the brief on.
+  const store = new MemoryUsageStore();
+  const live = await generateMorningBrief({ authenticatedUserId: SYNTHETIC_USER, context: briefContext,
+    provider, store, getEnv: name => name === 'MORNING_BRIEF_MODE' ? 'live' : undefined });
+  assert.equal(live.mode, 'live');
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].maxOutputTokens, 800);
+  assert.equal([...store.rows.values()][0].mode, 'live');
+  await assert.rejects(generateMorningBrief({ authenticatedUserId: SYNTHETIC_USER, context: briefContext,
+    store: new MemoryUsageStore(), getEnv: name => name === 'MORNING_BRIEF_MODE' ? 'live' : undefined }),
+  code('live_not_configured'));
+  await assert.rejects(generateMorningBrief({ authenticatedUserId: SYNTHETIC_USER, context: briefContext,
+    store: new MemoryUsageStore(), getEnv: () => 'yes' }), code('invalid_call_options'));
+});
+
 test('retained holds block further spending across months while mock calls remain usable', async () => {
   const store = new MemoryUsageStore();
   const bound = await harness().provider.inputTokenUpperBound(request, context.schema);

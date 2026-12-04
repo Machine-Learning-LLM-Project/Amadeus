@@ -56,7 +56,7 @@ Deno.serve(async req => {
       .lt('start_at', new Date(noon + 36 * 3600000).toISOString()).throwOnError();
     const ids = new Set(tasks.data.map(t => t.id));
     const result = await generateMorningBrief({
-      authenticatedUserId: user.id, store: createUsageStore(admin),
+      authenticatedUserId: user.id, store: createUsageStore(admin), getEnv: name => Deno.env.get(name),
       context: { date, timezone, tasks: tasks.data.map(taskFromRow), schedule: {
         userId: user.id, generatedAt: now.toISOString(), warnings: [],
         blocks: blocks.data.filter(b => ids.has(b.task_id)).map(scheduleBlockFromRow),
