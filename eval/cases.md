@@ -99,6 +99,13 @@ npm run check:usage
 
 ### Gilberto (LLM) - 4 cases
 
+Executable fixed-time G1–G4 cases: `npm run eval:gilberto`. See
+[criteria, actual results and integration notes](../docs/scheduling-evaluation.md).
+These preserve the original descriptions below; G2 mock currently fails the
+unchanged ±30% tolerance. Coverage and accuracy are reported separately from
+checker validity. Weekend preferences are represented through commitments,
+because the shared preferences schema has no weekday-specific hours.
+
 #### G1: Priority ranking
 - **Description**: Tasks with different priorities (1-5 scale).
 - **Pass condition**: Higher priority tasks scheduled first.

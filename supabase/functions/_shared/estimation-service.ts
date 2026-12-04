@@ -1,13 +1,12 @@
-import { ALLOWED_MODEL } from '../../../shared/constants.ts';
 import {
   TaskEstimateLimitsSchema, validateTaskEstimatesResponse,
 } from '../../../shared/llm/task-estimate.ts';
-import { LlmModeSchema } from '../../../shared/schemas/usage.ts';
+import { validateCorrectionFeedback } from '../../../shared/schemas/correction-feedback.ts';
 import { DEFAULT_MIN_SESSION_MINUTES } from '../../../shared/scheduler/scheduler.ts';
 import { checkTasks, checkText, GuardrailError } from './guardrails.ts';
 import { buildApplicationMockEstimates } from './llm/application-mock-estimates.ts';
 import { buildTaskEstimationRequest } from './llm/task-estimation-prompt.ts';
-import { createOpenAIProvider } from './llm/openai-provider.ts';
+import { resolveLlmMode, resolveLiveProvider } from './llm/provider-config.ts';
 import { runGuardedCall, type LiveProvider, type UsageStore } from './usage.ts';
 
 /** Server/eval only. Authenticate first; pass a database-backed store in production.
@@ -20,6 +19,7 @@ export async function estimateTasks(options: {
   store: UsageStore;
   mode?: string;
   attempt?: number;
+  correctionFeedback?: unknown;
   /** Trusted server dependency, never supplied by client request data. */
   provider?: LiveProvider;
   /** Server runtime only (for example, name => Deno.env.get(name)). No ambient env/file access. */
@@ -35,23 +35,19 @@ export async function estimateTasks(options: {
   });
   if (!parsedLimits.success) throw new GuardrailError('invalid_estimation_limits');
   const limits = parsedLimits.data;
-  function readEnv(name: 'LLM_MODE' | 'OPENAI_MODEL' | 'OPENAI_API_KEY') {
-    try { return options.getEnv?.(name); }
-    catch { throw new GuardrailError('invalid_live_configuration'); }
+  let correctionFeedback;
+  if (options.correctionFeedback !== undefined) {
+    try {
+      correctionFeedback = validateCorrectionFeedback(options.correctionFeedback, tasks, limits);
+      if (correctionFeedback.previousAttempt + 1 !== (options.attempt ?? 1)) throw new Error('Invalid attempt');
+    } catch {
+      throw new GuardrailError('invalid_correction_feedback');
+    }
+    correctionFeedback.violations.forEach(violation => checkText(violation.message));
   }
-  const configuredMode = options.mode === undefined ? readEnv('LLM_MODE') : options.mode;
-  const parsedMode = LlmModeSchema.safeParse(configuredMode === undefined || configuredMode === ''
-    ? 'mock' : configuredMode);
-  if (!parsedMode.success) throw new GuardrailError('invalid_call_options');
-  const mode = parsedMode.data;
-  const request = buildTaskEstimationRequest(tasks, limits);
-  let provider = options.provider;
-  if (mode === 'live' && provider === undefined) {
-    const model = readEnv('OPENAI_MODEL');
-    if (model !== undefined && model !== ALLOWED_MODEL) throw new GuardrailError('invalid_live_configuration');
-    provider = createOpenAIProvider({ apiKey: readEnv('OPENAI_API_KEY'),
-      fetch: options.fetch, timeoutMs: options.timeoutMs });
-  }
+  const mode = resolveLlmMode(options);
+  const request = buildTaskEstimationRequest(tasks, limits, correctionFeedback);
+  const provider = mode === 'live' ? resolveLiveProvider(options) : undefined;
   const response = await runGuardedCall({
     call: {
       userId: options.authenticatedUserId, feature: 'estimate', mode,

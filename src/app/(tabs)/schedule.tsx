@@ -1,10 +1,16 @@
-import { useRef, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { clockLabel, entriesForDay, moveDay } from '@/components/day-agenda';
 import { Action } from '@/components/record-list';
 import { usePlanner } from '@/components/use-planner';
 import { decideBlock, planSchedule } from '@/lib/planner';
+import { useAuth } from '@/lib/auth';
+import { planningEndpointEnabled } from '@/lib/planning-config';
+import { createPlanningActions, type PlanningDisplay } from '@/lib/planning-actions';
+import { plannerFingerprint } from '@/lib/planning-view';
+import { PlanningNotes } from '@/components/planning-notes';
 
 const dateHeading = new Intl.DateTimeFormat('en-US', {
   weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC',
@@ -17,56 +23,23 @@ const palette = {
 };
 
 export default function ScheduleScreen() {
+  const { session } = useAuth();
+  return session ? <ScheduleForUser key={session.user.id} userId={session.user.id} /> : <View style={styles.content}><Text>Sign in to view your schedule.</Text></View>;
+}
+
+function ScheduleForUser({ userId }: { userId: string }) {
   const { data, error, refresh } = usePlanner();
   const [chosenDay, setDay] = useState<string | null>(null);
-  const [saving, setSaving] = useState<string | null>(null);
-  const [message, setMessage] = useState('');
-  const [warnings, setWarnings] = useState<string[]>([]);
-  const lock = useRef(false);
-
-  async function plan() {
-    if (lock.current) return;
-    lock.current = true;
-    setSaving('plan');
-    setMessage('');
-    setWarnings([]);
-    try {
-      const result = await planSchedule();
-      if (result.added > 0) {
-        setMessage(`Proposed ${result.added} work ${result.added === 1 ? 'session' : 'sessions'}. Accept or reject each one below.`);
-      } else if (result.unplaced.length > 0) {
-        setMessage('No new sessions could be placed. See the notes below.');
-      } else {
-        setMessage('Nothing new to schedule.');
-      }
-      setWarnings(result.warnings);
-    } catch {
-      setMessage('Couldn’t build a schedule. Try again in a moment.');
-    } finally {
-      await refresh();
-      lock.current = false;
-      setSaving(null);
-    }
-  }
-
-  async function decide(id: string, status: 'accepted' | 'rejected') {
-    if (lock.current) return;
-    lock.current = true;
-    setSaving(id);
-    setMessage('');
-    setWarnings([]); // notes from the last plan no longer match once the schedule changes
-    try {
-      const changed = await decideBlock(id, status);
-      setMessage(changed ? (status === 'accepted' ? 'Session accepted.' : 'Session rejected.')
-        : 'This suggestion has already changed. Your schedule has been refreshed.');
-    } catch {
-      setMessage('Couldn’t confirm that decision. Check the refreshed schedule before trying again.');
-    } finally {
-      await refresh();
-      lock.current = false;
-      setSaving(null);
-    }
-  }
+  const [display, setDisplay] = useState<PlanningDisplay>({ busy: null, message: '', saved: null });
+  const actions = useMemo(() => createPlanningActions({ request: () => planSchedule(userId),
+    reload: refresh, decide: decideBlock, publish: setDisplay }), [refresh, userId]);
+  useFocusEffect(useCallback(() => {
+    actions.focus();
+    return () => actions.blur();
+  }, [actions]));
+  const { busy: saving } = display;
+  const saved = data && display.saved?.fingerprint === plannerFingerprint(data) ? display.saved.response : null;
+  const message = display.saved && !saved ? 'Your records have changed. Previous planning notes are no longer shown.' : display.message;
 
   if (!data) return <View style={styles.content}>
     <Text>{error ? 'Couldn’t load your schedule.' : 'Loading your schedule…'}</Text>
@@ -108,11 +81,15 @@ export default function ScheduleScreen() {
         })}
       </View>
       <View style={styles.plan}>
-        <Action title={saving === 'plan' ? 'Planning…' : 'Plan my week'} disabled={saving !== null} onPress={plan} />
+        <Action title={saving === 'plan' ? 'Planning…' : 'Plan my week'} disabled={saving !== null || !planningEndpointEnabled} onPress={() => actions.plan(data)} />
+        <Action title="Refresh schedule" secondary disabled={saving !== null} onPress={() => { actions.invalidate(); void refresh(); }} />
       </View>
+      <Text style={styles.detail}>{planningEndpointEnabled ? 'Planning: authenticated backend · controlled testing'
+        : 'Planning is disabled until the backend is approved for testing. Your saved schedule and session decisions are available.'}</Text>
       <View style={styles.agenda}>
         {!!message && <Text accessibilityLiveRegion="polite" style={styles.detail}>{message}</Text>}
-        {warnings.map((warning, index) => <Text key={index} style={styles.warning}>{warning}</Text>)}
+        {error && <Text style={styles.warning}>The schedule could not be refreshed. Previously loaded sessions are shown.</Text>}
+        {saved && <PlanningNotes response={saved} data={data} />}
         {entries.map(entry => {
           const color = palette[entry.kind];
           return (
@@ -127,9 +104,9 @@ export default function ScheduleScreen() {
                 {entry.detail && <Text style={styles.detail}>{entry.detail}</Text>}
                 {entry.proposalId && <View style={styles.actions}>
                   <Action title={saving === entry.proposalId ? 'Saving…' : 'Accept'} disabled={saving !== null}
-                    onPress={() => decide(entry.proposalId!, 'accepted')} />
+                    onPress={() => actions.decide(entry.proposalId!, 'accepted')} />
                   <Action title="Reject" secondary disabled={saving !== null}
-                    onPress={() => decide(entry.proposalId!, 'rejected')} />
+                    onPress={() => actions.decide(entry.proposalId!, 'rejected')} />
                 </View>}
               </View>
             </View>
@@ -157,7 +134,7 @@ const styles = StyleSheet.create({
   weekday: { color: '#52605A', fontSize: 12 },
   number: { color: '#243D31', fontWeight: '700', fontSize: 18, marginTop: 3 },
   white: { color: '#FFFFFF' },
-  plan: { flexDirection: 'row', marginTop: 16 },
+  plan: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 16, marginBottom: 8 },
   warning: { color: '#7D532E', fontSize: 14, lineHeight: 20 },
   agenda: { marginTop: 24, gap: 12 },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },

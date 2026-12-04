@@ -9,6 +9,7 @@
     "dotenv": "^18.0.10",
     "expo": "~58.0.25",
     "expo-constants": "~58.0.16",
+    "expo-crypto": "~58.0.9",
     "expo-device": "~58.0.5",
     "expo-font": "~58.0.12",
     "expo-glass-effect": "~58.0.5",
@@ -54,6 +55,13 @@
     "test:llm-mock": "node --experimental-strip-types --test scripts/mock-task-estimates.test.mjs",
     "test:application-mock": "node --experimental-strip-types --test scripts/application-mock-estimates.test.mjs",
     "test:estimation-service": "node --experimental-strip-types --test scripts/estimation-service.test.mjs",
+    "test:scheduling-service": "tsx --test scripts/scheduling-service.test.mjs",
+    "test:scheduling-workflow": "tsx --test scripts/scheduling-workflow.test.mjs",
+    "test:schedule-explanation": "tsx --test scripts/schedule-explanation.test.mjs",
+    "test:planning-endpoint": "tsx --test scripts/planning-endpoint.test.mjs",
+    "test:planning-client": "tsx --test scripts/planning-client.test.mjs",
+    "test:gilberto-evaluation": "tsx --test scripts/gilberto-evaluation.test.mjs",
+    "eval:gilberto": "tsx eval/gilberto/run.mjs",
     "test:estimation-live": "node --experimental-strip-types --test scripts/estimation-live.test.mjs",
     "test:estimation-prompt": "node --experimental-strip-types --test scripts/task-estimation-prompt.test.mjs",
     "test:openai-provider": "node --experimental-strip-types --test scripts/openai-provider.test.mjs",
@@ -66,7 +74,6 @@
     "check:rls": "tsx --env-file=.env scripts/check-rls.ts",
     "eval": "tsx eval/run.ts",
     "canvas-import": "tsx eval/canvas_mock_extractor.ts"
-
   },
   "private": true,
   "engines": {

@@ -26,6 +26,20 @@ creation timestamps are omitted from model context. It does not read environment
 files, write tasks or schedules, or implement the planning retry loop. `attempt`
 defaults to 1 and is bounded by the existing guarded call infrastructure.
 
+The bounded [scheduling workflow](scheduling-workflow.md) supplies validated
+`correctionFeedback` and the actual `attempt` number on corrections. Feedback
+contains previous estimates, protected workload requirements, relevant checker
+violations/blocks, unplaced work and coverage. It is placed only in the JSON user
+message, with constant system instructions and the existing serialized input cap.
+References, prior session/rank semantics, coverage, attempt sequence and text
+guardrails are checked before live configuration or accounting. Invalid feedback
+fails with `invalid_correction_feedback`; unsafe messages retain the existing
+guardrail reasons. The provider, response schema, semantic output validation and
+usage-accounting implementation are unchanged. Mock estimation remains deterministic
+and does not pretend that feedback has resolved a scheduling problem.
+Correction requests omit unchanged task prose and reuse the previous durations;
+the bounded workflow permits split and rank changes while protecting fixed effort.
+
 Mock results have `mode: 'mock'`, `source: 'deterministic_mock'`, and
 `aiGenerated: false`. They are scheduling scaffolding, not LLM predictions.
 The result envelope labels exact fixture responses too, preserving their original
@@ -73,7 +87,7 @@ service. `fetch` and `timeoutMs` can be passed as trusted OpenAI transport overr
 for offline tests. The single OpenAI selection path lives here; the synchronous
 fixture API continues to reject live mode and directs callers to `estimateTasks()`.
 
-The prompt builder and `runGuardedCall()` are unchanged. The OpenAI adapter counts
+The existing `runGuardedCall()` is unchanged. The OpenAI adapter counts
 the exact request, then the existing store atomically reserves the budget before
 generation. The guarded wrapper records actual usage, including known failures;
 unknown usage retains its hold. Both structural and semantic validation, followed
