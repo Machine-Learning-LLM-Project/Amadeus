@@ -8,6 +8,8 @@ import { createPlanningHandler } from '../supabase/functions/_shared/planning-ha
 import { planAndExplainSchedule } from '../supabase/functions/_shared/planning-service.ts';
 import { GuardrailError } from '../supabase/functions/_shared/guardrails.ts';
 import { generateScheduleExplanation } from '../supabase/functions/_shared/explanation-service.ts';
+import { planningMessage } from '../src/lib/planning-view.ts';
+import { createPlanningClient } from '../src/lib/planning-client.ts';
 
 const userId = '00000000-0000-4000-8000-000000000101';
 const taskId = '00000000-0000-4000-8000-000000000201';
@@ -29,7 +31,7 @@ function fixture() {
   };
   const state = { rows, queries: [], userRpc: [], usageRpc: [], userFactories: 0, usageFactories: 0,
     planCalls: 0, generations: 0, counters: 0, clock: new Date(now), store: new MemoryUsageStore(),
-    identity: userId, authError: null, authThrows: false, tableError: null, afterPlan: null,
+    identity: userId, authError: null, authThrows: false, tableError: null, afterPlan: null, enabled: 'true',
     customPlan: null, mode: undefined, explanationMode: undefined, providerFailure: null, sessionPlans: null,
     rpcError: null, rpcThrows: false, commitBeforeThrow: false, countOverride: {}, dataTruncation: {} };
   const user = {
@@ -94,7 +96,7 @@ function fixture() {
       } };
     },
     getEnv(name) {
-      return { LLM_MODE: state.mode, PLANNING_EXPLANATION_MODE: state.explanationMode,
+      return { PLANNING_ENABLED: state.enabled, LLM_MODE: state.mode, PLANNING_EXPLANATION_MODE: state.explanationMode,
         OPENAI_API_KEY: 'synthetic-endpoint-credential' }[name];
     },
     now: () => state.clock,
@@ -142,6 +144,78 @@ function fragmented(state) {
 }
 
 test.beforeEach(context => { context.mock.method(globalThis, 'fetch', async () => assert.fail('Unexpected network access')); });
+
+function noPlanning(state) {
+  assert.equal(state.queries.length, 0); assert.equal(state.usageFactories, 0);
+  assert.equal(state.planCalls, 0); assert.equal(state.generations, 0); assert.equal(state.counters, 0);
+  assert.equal(state.usageRpc.length, 0); assert.equal(state.userRpc.length, 0);
+}
+test('missing, empty, false and invalid availability fail closed after verified authentication', async () => {
+  for (const configured of [undefined, '', 'false', 'FALSE', 'TRUE', ' true ', '1', 'yes', 'invalid']) {
+    const { state, handler } = fixture(); state.enabled = configured; state.mode = 'live';
+    const before = structuredClone(state.rows);
+    const { response, body } = await run(handler);
+    assert.equal(response.status, 503); assert.equal(state.userFactories, 1);
+    assert.equal(body.error, 'invalid_configuration'); assert.equal(body.workflow, null);
+    assert.equal(body.persistence, 'not_attempted'); assert.equal(body.reloadRequired, false);
+    assert.equal(body.automaticRetryAllowed, false);
+    assert.equal(planningMessage(body), 'Weekly planning is not configured yet.');
+    noPlanning(state); assert.deepEqual(state.rows, before);
+  }
+});
+test('absent and throwing trusted availability readers cannot enable planning', async () => {
+  for (const getEnv of [undefined, () => { throw new Error('Private configuration diagnostic'); }]) {
+    const { state, dependencies } = fixture();
+    const { body } = await run(createPlanningHandler({ ...dependencies, getEnv }));
+    assert.equal(body.error, 'invalid_configuration'); assert.equal(JSON.stringify(body).includes('Private'), false); noPlanning(state);
+  }
+});
+test('availability is not read before successful authentication', async () => {
+  const { state, dependencies } = fixture(); state.authError = { message: 'Synthetic invalid session' };
+  const { body } = await run(createPlanningHandler({ ...dependencies, getEnv: () => assert.fail('Unauthenticated configuration read') }));
+  assert.equal(body.error, 'authentication_required'); noPlanning(state);
+});
+test('authenticated headers and query parameters cannot bypass disabled server availability', async () => {
+  const { state, handler } = fixture(); state.enabled = 'false';
+  const req = request({ requestId }, { headers: { authorization: 'Bearer synthetic-session',
+    'content-type': 'application/json', 'x-planning-enabled': 'true', PLANNING_ENABLED: 'true' } });
+  const { body } = await run(handler, new Request('https://synthetic.invalid/functions/v1/plan-week?PLANNING_ENABLED=true&planningEnabled=true', req));
+  assert.equal(body.error, 'invalid_configuration'); noPlanning(state);
+});
+test('caller availability body fields are rejected even when the server is enabled', async () => {
+  for (const enabled of ['false', 'true']) for (const field of ['PLANNING_ENABLED', 'planningEnabled', 'enabled']) {
+    const { state, handler } = fixture(); state.enabled = enabled;
+    const { response, body } = await run(handler, request({ requestId, [field]: true }));
+    assert.equal(response.status, 400); assert.equal(body.error, 'invalid_request'); noPlanning(state);
+  }
+});
+test('explicit server availability preserves default mock mode and separate deterministic explanation', async () => {
+  const { state, handler } = fixture();
+  const { body } = await run(handler);
+  assert.equal(body.status, 'saved'); assert.equal(body.workflow.candidate.estimation.mode, 'mock');
+  assert.equal(body.explanation.source, 'deterministic_mock'); assert.equal(state.generations, 0);
+  assert.equal(state.userRpc.length, 1); assert.ok([...state.store.rows.values()].every(row => row.mode === 'mock' && row.costUsd === 0));
+});
+test('disabling a running handler blocks later requests without consuming their request IDs', async () => {
+  const { state, handler } = fixture(); state.enabled = 'false';
+  assert.equal((await run(handler)).body.error, 'invalid_configuration');
+  state.enabled = 'true'; assert.equal((await run(handler)).body.status, 'saved');
+  state.enabled = 'false'; assert.equal((await run(handler, request({ requestId: nextId }))).body.error, 'invalid_configuration');
+  assert.equal(state.planCalls, 1); assert.equal(state.userRpc.length, 1);
+});
+test('the real frontend adapter consumes a disabled HTTP response through the Supabase SDK without retrying', async () => {
+  const { state, handler } = fixture(); state.enabled = 'false'; let calls = 0;
+  const client = createClient('https://synthetic.invalid', 'synthetic-public-key', {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: { fetch: async (url, init) => { calls++; return handler(new Request(url, init)); } },
+  });
+  const invoke = createPlanningClient({ functions: client.functions, randomUUID: () => requestId,
+    auth: { getSession: async () => ({ data: { session: { user: { id: userId }, access_token: 'synthetic-session' } }, error: null }) } });
+  const result = await invoke(userId);
+  assert.equal(result.kind, 'response'); assert.equal(result.response.error, 'invalid_configuration');
+  assert.equal(planningMessage(result.response), 'Weekly planning is not configured yet.');
+  assert.equal(calls, 1); noPlanning(state);
+});
 
 test('preflight and unsupported methods perform no authentication or database operations', async () => {
   const { state, handler } = fixture();

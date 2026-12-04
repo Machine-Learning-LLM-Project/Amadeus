@@ -17,12 +17,31 @@ navigation, refresh, acceptance and rejection remain available. The old local
 scheduler and frontend `replace_proposals` path have been removed, including its
 automatic retry. There is no local fallback when the endpoint is unavailable.
 
+The frontend switch is not a security boundary. Independently, the handler requires
+exact server `PLANNING_ENABLED=true` after token verification. Its default is
+disabled, including missing/empty/invalid values. Direct authenticated requests
+cannot bypass it. Disabled responses reuse HTTP 503 `invalid_configuration`, which
+the app displays as planning not configured. No model/usage or persistence work runs.
+PR #12 removes the prior local planner, so releasing this disabled frontend before
+an approved replacement endpoint temporarily makes Plan my week unavailable.
+Saved schedule viewing, acceptance/rejection and the separate brief remain usable.
+See the [configuration table and Fernando handoff](../supabase/functions/plan-week/README.md#fernando-handoff).
+
 Enable the switch only for a build approved for synthetic endpoint testing.
 Changing it requires rebuilding/restarting the app. It does not enable server
 live mode: Fernando must separately make the endpoint and migrations available,
 verify authentication and grants, and retain server `LLM_MODE=mock` and the
 default deterministic explanation until live testing is authorized. No new
 public environment variables or frontend credentials are needed.
+
+Local Deno type-checking, bundling with the deferred checker, restricted execution
+against simulated HTTP, and synthetic frontend/browser verification have passed.
+These do not verify hosted Supabase execution, authentication transport, RLS,
+persistence or actual OpenAI requests. The intercepted browser adapter does not
+exercise the deployed endpoint's availability gate; endpoint tests verify it
+separately. The [server configuration table](../supabase/functions/plan-week/README.md#workflow-and-configuration)
+distinguishes entirely disabled, backend mock, approved frontend mock, authorized
+live estimation and separately enabled paid explanations.
 
 ## Results and decisions
 

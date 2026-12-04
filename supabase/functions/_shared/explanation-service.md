@@ -156,9 +156,12 @@ estimation attempts followed by one separately accounted explanation.
 Fernando's scheduler, Kadin's checker and Bayasaa's accounting implementation are
 unchanged. Their documented calendar, session-limit, heuristic and planning-window
 limitations remain in [scheduling-service.md](scheduling-service.md). Successful
-checker output and full coverage do not prove every scheduling rule. Supabase
-bundling, hosted execution, real-model reproduction of canonical text and token adequacy
-remain unverified. Larger outputs may hit the cap and safely fall back.
+checker output and full coverage do not prove every scheduling rule. Local Deno
+type-checking, plan-week bundling and restricted execution with simulated HTTP
+have passed, as has synthetic frontend/browser verification. Hosted execution,
+auth transport, RLS/persistence, actual OpenAI requests, real-model reproduction of
+canonical text and token adequacy remain unverified. Larger outputs may hit the
+cap and safely fall back.
 
 Shared contracts, the provider-configuration extraction, opt-in live composition
 and the fallback/persistence-blocking policy need teammate review before committing.

@@ -21,7 +21,7 @@ const headers = {
 export type PlanningHandlerDependencies = {
   createUserClient: (authorization: string) => PlanningUserClient;
   createUsageClient: () => UsageRpcClient;
-  getEnv?: (name: Parameters<NonNullable<ProviderOptions['getEnv']>>[0] | 'PLANNING_EXPLANATION_MODE') => string | undefined;
+  getEnv?: (name: Parameters<NonNullable<ProviderOptions['getEnv']>>[0] | 'PLANNING_EXPLANATION_MODE' | 'PLANNING_ENABLED') => string | undefined;
   now?: () => Date;
   fetch?: typeof globalThis.fetch;
   plan?: typeof planAndExplainSchedule;
@@ -87,6 +87,10 @@ export function createPlanningHandler(dependencies: PlanningHandlerDependencies)
         if (error || !identity.success) return reply(401, 'authentication_required');
         userId = identity.data;
       } catch { return reply(503, 'authentication_unavailable'); }
+
+      try {
+        if (dependencies.getEnv?.('PLANNING_ENABLED') !== 'true') return reply(503, 'invalid_configuration');
+      } catch { return reply(503, 'invalid_configuration'); }
 
       const instant = (dependencies.now ?? (() => new Date()))();
       const planningTime = IsoDateTimeSchema.parse(instant.toISOString());

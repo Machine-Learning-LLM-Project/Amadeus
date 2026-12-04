@@ -170,7 +170,10 @@ Kadin's checker and Fernando's scheduler are unchanged. Their known class,
 time-zone, session-limit, splitting and planning-window issues remain documented
 in [the single-attempt handoff](scheduling-service.md). Passing the checker and
 coverage checks is not proof that every scheduling constraint has been verified.
-Supabase bundling and hosted execution remain unverified; no deployment was added.
+Local Deno type-checking, bundling of the plan-week entry including the checker,
+and restricted execution with simulated HTTP have passed. Hosted Supabase
+execution/authentication, RLS/persistence and actual OpenAI requests remain
+unverified; no deployment was added.
 
 Run `npm run test:scheduling-workflow`, the existing offline tests, and
 `npm run check`. Review the conservative retry eligibility, fixed effort requirements,

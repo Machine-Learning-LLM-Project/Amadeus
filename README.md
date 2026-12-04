@@ -45,9 +45,19 @@ npx expo start
 Then press `w` for web, `a` for the Android emulator, or `i` for the iOS simulator (macOS), or scan the QR code with Expo Go. Use **Create account** on the sign-in screen the first time. Use a made-up email if you like, since email confirmation is off during development.
 
 Weekly planning is disabled until the authenticated backend is approved for testing.
+The server independently requires exact `PLANNING_ENABLED=true`; its default is
+disabled. The frontend build switch is not a security boundary. PR #12 replaces
+the old local planner, so shipping it disabled before approving a replacement
+endpoint temporarily makes Plan my week unavailable; no local fallback remains.
 Saved schedules and accept/reject controls remain available. See
 [weekly planning integration](docs/planning-frontend.md) for configuration, result
 handling and completely simulated local browser checks.
+See the [server configuration table and owner handoff](supabase/functions/plan-week/README.md)
+for mock testing, deployment proposals, authorized live estimation and optional
+paid explanations. Endpoint availability does not change provider mode.
+Local Deno type-checking/bundling, restricted simulated execution and synthetic
+browser verification have passed. Hosted execution, auth transport, RLS,
+persistence and actual OpenAI requests remain unverified.
 
 ## Checks
 

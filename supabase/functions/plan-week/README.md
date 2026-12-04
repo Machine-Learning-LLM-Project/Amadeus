@@ -22,6 +22,15 @@ The entry creates a user client with the bearer header and calls
 session persistence and refresh are disabled. `verify_jwt = false` follows the
 morning-brief configuration: authentication is enforced inside the handler.
 
+After authentication, only the exact trusted server value `PLANNING_ENABLED=true`
+admits planning. Missing, empty, false, invalid or unreadable configuration returns
+HTTP 503 with the existing `invalid_configuration` contract, null workflow and
+explanation, `persistence: not_attempted`, and no automatic retry or required
+reload. No planning records, usage clients, model calls or writes are accessed.
+Request bodies, headers, query parameters and frontend settings cannot override
+this check. Authentication still runs while disabled. The check applies to new
+invocations; switching it off does not cancel already admitted work.
+
 All tasks, classes, commitments, preferences and schedule blocks are loaded by
 the user client under RLS. Accepted, rejected and previous proposed blocks are
 included; closed tasks remain available for accepted block references. Ownership
@@ -57,6 +66,20 @@ retain their previous mode behavior.
 The managed runtime supplies `SUPABASE_URL`, `SUPABASE_ANON_KEY` and
 `SUPABASE_SERVICE_ROLE_KEY`. Keep service credentials in server secret bindings.
 No environment file is loaded by this code.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| Server `PLANNING_ENABLED` | Disabled | Only exact `true` admits authenticated planning |
+| Server `LLM_MODE` | `mock` when missing/empty | `live` opts into guarded paid estimation |
+| Server `PLANNING_EXPLANATION_MODE` | `mock` when missing/empty | `live` separately opts into paid explanation |
+| Server `OPENAI_MODEL` | Allowed model constant | If supplied, must equal `gpt-6-luna` |
+| Server `OPENAI_API_KEY` | No credential supplied by this contribution | Existing server secret binding required for live calls |
+| Frontend `planningEndpointEnabled` | `false` | Build switch displays/enables the button; **not a security boundary** |
+
+Endpoint availability and provider mode are independent. Enabling the endpoint
+does not enable live estimation or live explanation. The frontend has no authority
+over any server setting. Viewing records, accepting/rejecting sessions and the
+separate morning-brief endpoint do not use this availability gate.
 
 - `LLM_MODE`: omitted or empty means mock estimation; `live` explicitly selects
   guarded live estimation. `OPENAI_API_KEY` and optional allowed `OPENAI_MODEL`
@@ -135,9 +158,9 @@ failures also prevent writes without discarding the independently valid schedule
 An ordinary safely settled explanation fallback remains eligible.
 
 A saved response means proposals were stored, not that the user accepted them or
-that every scheduling requirement is proven. The future UI must gate on these
-states and must not copy the old frontend planner's automatic `schedule_changed`
-retry onto this paid endpoint. The frontend button is unchanged here.
+that every scheduling requirement is proven. The integrated frontend validates
+these states, reloads persistent IDs and never automatically repeats planning.
+Its existing unavailable message handles the reused `invalid_configuration` code.
 
 ## Coordination limits
 
@@ -175,6 +198,64 @@ SDK with synthetic secret bindings and simulated HTTP; network, environment and
 file-read permissions are denied. This is packaging/runtime evidence, not a hosted
 deployment or live OpenAI verification. Supabase's hosted gateway and actual RLS
 transport behavior still need authorized local-stack/hosted verification.
+
+## Fernando handoff
+
+The following are proposed owner-run steps, not commands executed by this
+contribution. Confirm the target project before any hosted action. Do not copy,
+print or transfer credentials; use existing approved server secret bindings.
+
+1. Confirm the existing migrations are installed: `20261113013343_init_schema.sql`,
+   `20261113013502_lock_down_rls_auto_enable.sql`,
+   `20261123000100_usage_guardrails.sql`, and `20261202015716_replace_proposals.sql`.
+   Verify `replace_proposals(uuid[],jsonb,jsonb)` is executable by authenticated
+   users only, and `reserve_llm_usage(jsonb,numeric)` / `finish_llm_usage(jsonb,boolean)`
+   by service_role only. Confirm table grants/RLS, preferences and synthetic data.
+   Follow the existing owner-reviewed migration process if anything is missing;
+   no migration is introduced here.
+2. Keep the frontend switch false. Configure the server disabled and mock first:
+
+   ```bash
+   npm exec --offline supabase -- secrets set PLANNING_ENABLED=false LLM_MODE=mock PLANNING_EXPLANATION_MODE=mock --remote=wtbzbjxxjnwxvsmnqakt
+   npm exec --offline supabase -- functions deploy plan-week --remote=wtbzbjxxjnwxvsmnqakt --no-verify-jwt
+   ```
+
+   Syntax was checked against the installed CLI help. Deploy only `plan-week`;
+   the handler verifies bearer tokens via Auth. Confirm the packaged checker is
+   included. Managed URL/anon/service-role bindings must already be available.
+3. In the approved synthetic environment, first verify missing/invalid tokens
+   produce 401, then a valid authenticated request produces the structured disabled
+   503 without usage or proposal changes. Request body: a fresh UUID `requestId`
+   only; retain the existing Supabase session and public client configuration.
+4. Enable controlled backend testing without paid calls:
+
+   ```bash
+   npm exec --offline supabase -- secrets set PLANNING_ENABLED=true LLM_MODE=mock PLANNING_EXPLANATION_MODE=mock --remote=wtbzbjxxjnwxvsmnqakt
+   ```
+
+   Verify complete/partial responses, zero-cost mock usage rows, user-scoped
+   proposal replacement and preserved accepted sessions. Use two synthetic users
+   to verify each cannot read or change the other's records. Confirm service-role
+   access is confined to usage RPCs. Do not infer hosted RLS from local simulations.
+5. After approval of that endpoint, set the frontend build switch true and rebuild
+   against the approved endpoint. Keep both server provider modes mock. PR #12
+   replaces the old local planner: releasing its disabled frontend before a
+   replacement endpoint is approved temporarily removes Plan my week. Saved
+   schedule viewing and accept/reject remain usable; there is no silent fallback.
+6. Only after Fernando/Bayasaa review of configuration, prices/reservations,
+   persistent accounting and unknown-usage handling, explicitly authorize a small
+   synthetic live smoke test. Existing server credentials must be provisioned
+   through the approved secret-management process, not retrieved for this handoff.
+   `PLANNING_ENABLED=true LLM_MODE=live PLANNING_EXPLANATION_MODE=mock` permits live
+   estimates. `PLANNING_EXPLANATION_MODE=live` is a separate paid opt-in requiring
+   approval and its own settlement verification. The frontend can stay false for
+   direct backend smoke tests. These steps have not been run here.
+7. To stop new planning admissions, set `PLANNING_ENABLED=false` again with the
+   same secrets command. Keep/reset the frontend switch false for subsequent
+   builds. Do not assume a frontend release disables direct requests, or that
+   changing configuration cancels an invocation already running.
+   Verify a fresh authenticated request returns the disabled 503 after the server
+   configuration propagates; hosted propagation timing has not been verified.
 
 Before production, Fernando/Kadin must resolve the documented scheduler/checker
 calendar, session-limit, heuristic and planning-window dependencies in

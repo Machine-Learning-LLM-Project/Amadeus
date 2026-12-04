@@ -168,8 +168,10 @@ schemas, model restrictions, price constants, and estimation wiring are unchange
 Run `npm run test:openai-provider`, `npm run test:openai-reservation`, the existing offline suites, and
 `npm run check`. The adapter uses Zod, relative `.ts` imports, and standard Web
 APIs (`fetch`, `AbortController`, `TextEncoder`, timers), without Node or Expo
-runtime dependencies. Deno/Supabase execution still needs runtime verification
-where the CLI and cached dependencies are available; no deployment is required.
+runtime dependencies. Local Deno type-checking, plan-week bundling and restricted
+execution with simulated HTTP have passed. This verifies local packaging and
+simulated runtime behavior, not hosted Supabase execution, authentication, RLS,
+persistence or actual OpenAI requests; those remain unverified.
 
 AI-use disclosure: Codex implemented the provider, schema compatibility checks,
 accounting failure envelope, and synthetic HTTP tests. Validation covers request
