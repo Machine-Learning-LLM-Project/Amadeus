@@ -148,9 +148,18 @@ export function validateSchedule(
   }
 
   // Helper: check if a schedule block is outside allowed hours
+  // Wall-clock minutes in the student's time zone. Reading HH:MM straight from the ISO
+  // string is wrong for rows stored in UTC (e.g. 7:35 PM Denver = "02:35+00:00").
+  const wallClock = new Intl.DateTimeFormat('en-GB', {
+    timeZone: preferences.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  });
+  function localMinutes(dt: IsoDateTime): number {
+    return parseTimeOfDay(wallClock.format(parseIsoDateTime(dt)));
+  }
+
   function checkOutsideHours(block: z.infer<typeof ScheduleBlockSchema>): z.infer<typeof ViolationSchema> | null {
-    const startMinutes = parseTimeOfDay(block.start.substring(11, 16));
-    const endMinutes = parseTimeOfDay(block.end.substring(11, 16));
+    const startMinutes = localMinutes(block.start);
+    const endMinutes = localMinutes(block.end);
 
     const startOfDay = parseTimeOfDay(preferences.dayStart);
     const endOfDay = parseTimeOfDay(preferences.dayEnd);
@@ -159,7 +168,7 @@ export function validateSchedule(
       return {
         kind: 'outside_hours',
         blockIds: [block.id],
-        message: `Block ${block.id} (${minutesToTimeOfDay(parseTimeOfDay(block.start))}-${minutesToTimeOfDay(parseTimeOfDay(block.end))}) is outside allowed hours (${preferences.dayStart}-${preferences.dayEnd})`,
+        message: `Block ${block.id} (${minutesToTimeOfDay(startMinutes)}-${minutesToTimeOfDay(endMinutes)}) is outside allowed hours (${preferences.dayStart}-${preferences.dayEnd})`,
       };
     }
     return null;
