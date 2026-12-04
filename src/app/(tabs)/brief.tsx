@@ -54,7 +54,10 @@ function DailyBrief({ planner }: { planner: Planner }) {
     {notes ? <View style={s.card}>
       <Text style={s.label}>{notes.mode === 'mock' ? 'AI brief · mock preview' : 'AI-generated brief'}</Text>
       <Text style={s.title}>{notes.brief.greeting}</Text>
-      {notes.brief.topTaskIds.map(id => <Text key={id} style={s.meta}>{active.find(t => t.id === id)?.title}</Text>)}
+      {/* One line, not a list: the Top priorities card below already lists tasks. */}
+      {notes.brief.topTaskIds.length > 0 && <Text style={s.label}>
+        Focus: {notes.brief.topTaskIds.slice(0, 3).map(id => active.find(t => t.id === id)?.title).join(' · ')}
+      </Text>}
       {notes.brief.notes.map((line, index) => <Text key={index} style={s.meta}>{line}</Text>)}
     </View> : <Action secondary title={busy ? 'Loading brief notes…' : 'Get brief notes'} disabled={busy} onPress={requestNotes} />}
     {!!error && <Text accessibilityRole="alert" style={s.meta}>{error}</Text>}
