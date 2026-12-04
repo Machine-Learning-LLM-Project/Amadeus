@@ -14,11 +14,14 @@ const CallSchema = UsageLogEntrySchema.pick({ userId: true, feature: true }).ext
     .default(DEFAULT_MAX_OUTPUT_TOKENS),
 });
 const PricesSchema = z.object({ input: z.number().positive(), output: z.number().positive() });
-const ProviderResultSchema = z.object({
+export const ProviderResultSchema = z.object({
   output: z.unknown(),
   inputTokens: z.number().int().nonnegative(),
   outputTokens: z.number().int().nonnegative(),
+  // Internal provider envelope, not an LLM output schema. Older providers omit error.
+  error: z.enum(['provider_refusal', 'provider_incomplete', 'provider_api_error', 'invalid_output']).optional(),
 });
+export type ProviderResult = z.infer<typeof ProviderResultSchema>;
 
 export type UsageStore = {
   /** Atomic team-wide check + insert. Throw budget_exceeded before any paid call. */
@@ -38,9 +41,14 @@ export type LiveProvider = {
   prices: z.infer<typeof PricesSchema>;
   /** Must be verified against course/provider pricing before enabling live mode. */
   pricingVerified: boolean;
-  /** Must bound ALL billed input, including structured-output schema overhead. */
-  inputTokenUpperBound(request: ModelRequest, schema: z.ZodType): Promise<number>;
-  /** Must enforce the supplied model, token cap and response schema. No internal retries. */
+  /** Must bound ALL billed input, including structured-output schema overhead.
+   * A remote preflight here must be verified free; paid generation follows reserve().
+   */
+  inputTokenUpperBound(request: ModelRequest, schema: z.ZodType): number | Promise<number>;
+  /** Must enforce the supplied model, token cap and response schema. No internal retries.
+   * Return ProviderResult with error for terminal failures whose usage is known;
+   * throw only when usage/cost is unknown, so the reservation stays held.
+   */
   invoke(request: ModelRequest, schema: z.ZodType): Promise<unknown>;
 };
 
@@ -102,6 +110,7 @@ export async function runGuardedCall<T>(options: {
       if (entry.inputTokens > inputBound || entry.outputTokens > call.maxOutputTokens) {
         throw new GuardrailError('provider_token_bound_exceeded');
       }
+      if (result.data.error) throw new GuardrailError(result.data.error);
       value = result.data.output;
     }
     output = checkOutput(options.schema, value, options.inspect);
@@ -113,10 +122,18 @@ export async function runGuardedCall<T>(options: {
       'sensitive_input', 'input_too_long', 'provider_usage_unknown',
       'provider_token_bound_exceeded',
     ]);
-    const code = error instanceof GuardrailError && knownCodes.has(error.code)
+    const providerCodes = new Set([
+      'provider_refusal', 'provider_incomplete', 'provider_api_error',
+      'provider_authentication_failed', 'provider_rate_limited', 'provider_network_error',
+      'provider_timeout',
+    ]);
+    const code = error instanceof GuardrailError && (knownCodes.has(error.code) || providerCodes.has(error.code))
       ? error.code : 'model_call_failed';
     failure = new GuardrailError(code);
-    entry.error = code;
+    // Keep the existing database CHECK constraint compatible without a migration.
+    // Callers get the specific provider code; the ledger keeps its supported categories.
+    entry.error = knownCodes.has(code) ? code
+      : code === 'provider_refusal' || code === 'provider_incomplete' ? 'invalid_output' : 'model_call_failed';
   }
   entry.latencyMs = Math.max(0, Math.round(performance.now() - started));
   await options.store.finish(UsageLogEntrySchema.parse(entry), usageKnown);

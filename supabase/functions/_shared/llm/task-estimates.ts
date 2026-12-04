@@ -11,7 +11,7 @@ export function getTaskEstimates(tasks: readonly Task[], mode?: string): TaskEst
     throw new Error('Unsupported LLM_MODE. Expected "mock" or "live".');
   }
   if (result.data === 'live') {
-    throw new Error('LLM_MODE=live is unavailable: the live task-estimate provider has not been implemented.');
+    throw new Error('Live task estimation is asynchronous; use estimateTasks() with guarded server configuration.');
   }
 
   return getMockTaskEstimates(tasks);
